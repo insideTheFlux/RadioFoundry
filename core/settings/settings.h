@@ -261,6 +261,15 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// The extra color themes (Settings > Display > Theme, docs/spec/ui.md 8; appended: an older record reads 0):
+	// 0 = the theme field decides (Dark, Light, High contrast, Night), SETTINGS_PALETTE_* otherwise. The theme field is
+	// kept 0 (Dark) beside one, so firmware without the extra themes shows Dark
+	uint8_t ui_palette;
+	// The time of day in the status strip (Settings > Display, core/clock; appended: an older record reads 0 and 0, the
+	// clock off and UTC): clock_mode 0 off, 1 24 hour, 2 12 hour; utc_off_q the UTC offset in 15 minute steps
+	// (-48..56), added to the GPS time
+	uint8_t clock_mode;
+	int8_t utc_off_q;
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -367,6 +376,17 @@ static inline void settings_set_aprs_cp_ssid(settings_t *s, uint8_t ssid_plus_1)
 // Each reader has an _of form that takes the field's value, for a caller that read just that field (SETTINGS_FIELD)
 static inline uint8_t settings_theme_of(uint8_t theme) { return theme & SETTINGS_SMALL_MASK; }
 static inline uint8_t settings_theme(const settings_t *s) { return settings_theme_of(s->theme); }
+// settings_t.ui_palette: the extra color themes
+#define SETTINGS_PALETTE_CRYO		1u
+#define SETTINGS_PALETTE_EMBER_CRYO	2u
+#define SETTINGS_THEME_NIGHT		3u	// the last value of settings_t.theme (UI_THEME_NIGHT); the palettes follow it
+// The theme as ui_theme_set numbers it (UI_THEME_*): 0 dark, 1 light, 2 high contrast, 3 Night, 4 Cryo, 5 Ember Cryo
+static inline uint8_t settings_ui_theme_of(uint8_t theme, uint8_t palette)
+{
+	return palette >= SETTINGS_PALETTE_CRYO && palette <= SETTINGS_PALETTE_EMBER_CRYO ?
+	       (uint8_t)(SETTINGS_THEME_NIGHT + palette) : settings_theme_of(theme);
+}
+static inline uint8_t settings_ui_theme(const settings_t *s) { return settings_ui_theme_of(s->theme, s->ui_palette); }
 static inline uint8_t settings_updown_home_of(uint8_t updown_home)
 {
 	return (updown_home & 3u) <= 2u ? updown_home & 3u : 0;

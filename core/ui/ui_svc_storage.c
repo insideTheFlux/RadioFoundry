@@ -26,6 +26,9 @@
 #include "dmr/dmr_emergency.h"	// the emergency tone (Settings > Sound); stubs without CONFIG_DMR_EMERGENCY
 #include "hal_time.h"
 #include "config.h"
+#if CONFIG_CLOCK
+#include "clock/wallclock.h"
+#endif
 #if CONFIG_HOSTLINK
 #include "hostlink/hostlink.h"
 #endif
@@ -320,7 +323,7 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 	case UI_SET_VIBRATE:
 		return (SETTINGS_FIELD(ui_flags) & SETTINGS_UI_NO_VIBRATE) == 0;
 	case UI_SET_THEME:
-		return settings_theme_of(SETTINGS_FIELD(theme));
+		return settings_ui_theme_of(SETTINGS_FIELD(theme), SETTINGS_FIELD(ui_palette));
 	case UI_SET_ACCENT:
 		return SETTINGS_FIELD(accent) & SETTINGS_ACCENT_COLOR;
 	case UI_SET_STRIP:
@@ -329,6 +332,14 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_updown_home_of(SETTINGS_FIELD(updown_home));
 	case UI_SET_LABEL_FIRST:
 		return (SETTINGS_FIELD(updown_home) & SETTINGS_HOME_LABEL_FIRST) != 0;
+#if CONFIG_CLOCK
+	case UI_SET_CLOCK: {
+		uint8_t m = SETTINGS_FIELD(clock_mode);
+		return m <= 2 ? m : 0;
+	}
+	case UI_SET_UTC_OFFSET:
+		return (int8_t)SETTINGS_FIELD(utc_off_q) * 15;		// minutes
+#endif
 	case UI_SET_LOW_BATTERY:
 		return SETTINGS_FIELD(low_batt_pct);
 	case UI_SET_AUTO_OFF_MIN:
@@ -489,6 +500,19 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 					    st->updown_home & ~SETTINGS_HOME_LABEL_FIRST);
 		settings_end(hal_millis());
 		return true;
+#if CONFIG_CLOCK
+	case UI_SET_CLOCK:
+		st = settings_begin();
+		st->clock_mode = (uint8_t)clamp16(value, 0, 2);
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_UTC_OFFSET:
+		st = settings_begin();
+		// clamp16 is unsigned: the offset runs below zero
+		st->utc_off_q = (int8_t)((value < WC_OFFSET_MIN_MIN ? WC_OFFSET_MIN_MIN : value > WC_OFFSET_MIN_MAX ? WC_OFFSET_MIN_MAX : value) / 15);
+		settings_end(hal_millis());
+		return true;
+#endif
 	case UI_SET_VIBRATE:
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags & ~SETTINGS_UI_NO_VIBRATE :
@@ -503,7 +527,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_AUTO_OFF_MIN:
 		st = settings_begin();
 		if (id == UI_SET_THEME) {
-			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | clamp16(value, 0, 3));
+			// 0..3 are the theme field alone (3 is Night); 4 and 5 are an extra palette with the theme field at Dark,
+			// which is what firmware without the extra themes reads
+			uint16_t th = clamp16(value, 0, SETTINGS_THEME_NIGHT + SETTINGS_PALETTE_EMBER_CRYO);
+			st->ui_palette = th > SETTINGS_THEME_NIGHT ? (uint8_t)(th - SETTINGS_THEME_NIGHT) : 0;
+			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (th > SETTINGS_THEME_NIGHT ? 0 : th));
 		} else if (id == UI_SET_ACCENT) {
 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));

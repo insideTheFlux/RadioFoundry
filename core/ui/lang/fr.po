@@ -3638,6 +3638,16 @@ msgid "Night (red)"
 msgstr "Nuit (rouge)"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_CRYO"
+msgid "Cryo"
+msgstr "Cryo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_EMBER_CRYO"
+msgid "Ember Cryo"
+msgstr "Ember Cryo"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "Par défaut"
@@ -3938,6 +3948,16 @@ msgid "Idle steps"
 msgstr "Étapes de repos"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_CLOCK_24_HOUR"
+msgid "24 hour"
+msgstr "24 heures"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_CLOCK_12_HOUR"
+msgid "12 hour"
+msgstr "12 heures"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Luminosité"
@@ -3981,6 +4001,16 @@ msgstr "Impulsion balayage"
 msgctxt "SET_LABEL_LED_HEARTBEAT"
 msgid "Heartbeat"
 msgstr "Battement"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK"
+msgid "Clock"
+msgstr "Horloge"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "Fuseau horaire"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -4776,6 +4806,11 @@ msgstr "NO TX"
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "DUAL"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_DUAL_SHORT"
+msgid "D"
+msgstr "D"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_SCAN"

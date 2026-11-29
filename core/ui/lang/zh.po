@@ -3640,6 +3640,16 @@ msgid "Night (red)"
 msgstr "晚间（红色）"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_CRYO"
+msgid "Cryo"
+msgstr "Cryo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_EMBER_CRYO"
+msgid "Ember Cryo"
+msgstr "Ember Cryo"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "默认"
@@ -3940,6 +3950,16 @@ msgid "Idle steps"
 msgstr "空闲步骤"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_CLOCK_24_HOUR"
+msgid "24 hour"
+msgstr "24时"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_CLOCK_12_HOUR"
+msgid "12 hour"
+msgstr "12时"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -3983,6 +4003,16 @@ msgstr "扫描提示"
 msgctxt "SET_LABEL_LED_HEARTBEAT"
 msgid "Heartbeat"
 msgstr "待机提示"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK"
+msgid "Clock"
+msgstr "时钟"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TIME_ZONE"
+msgid "Time zone"
+msgstr "时区"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -4778,6 +4808,11 @@ msgstr "禁发"
 msgctxt "TOP_CHIP_DUAL"
 msgid "DUAL"
 msgstr "双守"
+
+#: core/ui/ui_screens.c
+msgctxt "TOP_CHIP_DUAL_SHORT"
+msgid "D"
+msgstr "双"
 
 #: core/ui/ui_screens.c
 msgctxt "TOP_CHIP_SCAN"

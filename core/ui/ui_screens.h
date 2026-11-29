@@ -92,10 +92,20 @@ typedef struct {
 #endif
 
 // What the screens show besides the radio view; owned by the UI (ui_app.c)
+#define UI_CLOCK_NONE	0xFFFFu
+
 typedef struct {
 	uint32_t now_ms;
 	uint8_t battery_pct;
 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+#if CONFIG_CLOCK
+	// The time of day in the status strip (core/clock): clock_mode is 0 off, 1 24 hour, 2 12 hour; clock_hm the local
+	// time as hour * 60 + minute, UI_CLOCK_NONE while the clock is off or was never set (nothing is drawn, never a
+	// made-up time); utc_off_min is added to UTC
+	uint8_t clock_mode;
+	uint16_t clock_hm;
+	int16_t utc_off_min;
+#endif
 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
 	bool entry;			// VFO frequency entry in progress
 	uint8_t entry_len;
@@ -155,6 +165,9 @@ bool ui_name_is_id(const char *name, uint32_t id, bool private_call);
 // Fonts and region positions for the current display, from gfx_width() / gfx_height()
 typedef struct {
 	const font_t *tiny, *small, *medium, *large;
+#if CONFIG_CLOCK
+	const font_t *micro;	// the smallest face of the display's set: the strip's time of day when no larger one fits
+#endif
 	int strip_h;
 	int zone_y;		// < 0: no zone line on this display
 	int channel_y, talk_y, chips_y;
@@ -184,11 +197,13 @@ typedef struct {
 	color_t chnum;			// Home's channel number
 	color_t strip_bg;		// the filled status strip's background (its text is pill_dark_fg)
 	color_t strip_warn;		// warnings on it
+	color_t strip_off;		// the empty signal bars on it
 } ui_colors_t;
 extern ui_colors_t ui_col;
 // Color theme on color displays (Settings > Display), the values of settings_t.theme. Night is shades of pure red
 // on black, for eyes adapted to the dark: it has no highlight color of its own choosing
-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_COUNT };
+enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_CRYO, UI_THEME_EMBER_CRYO, UI_THEME_COUNT };
+// Cryo and Ember Cryo are the extra palettes (settings_t.ui_palette), not values of settings_t.theme
 // After ui_layout_init; a value out of range is the dark theme
 void ui_theme_set(uint8_t theme);
 uint8_t ui_theme_get(void);

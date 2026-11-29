@@ -263,6 +263,9 @@ bool ui_svc_satellite_update_busy(void);
 // The radio's GPS for the status strip: none, or one with Settings > Location > GPS off or on, however it was set
 enum { UI_GPS_POWER_NONE, UI_GPS_POWER_OFF, UI_GPS_POWER_ON };
 uint8_t ui_svc_gps_power(void);
+// The date and time of the latest position fix, from the board GPS or a host's NMEA (the clock follows it, core/clock):
+// hhmmss, ddmmyy and when it came in (hal_millis); false when there is none. A fixed position carries no time
+bool ui_svc_fix_time(uint32_t *utc_hms, uint32_t *date, uint32_t *ms);
 // One satellite for the GPS screen's sky plot and signal bars
 enum { UI_GNSS_GPS, UI_GNSS_GLONASS, UI_GNSS_GALILEO, UI_GNSS_BEIDOU, UI_GNSS_QZSS, UI_GNSS_COUNT };
 typedef struct {
@@ -464,6 +467,10 @@ typedef enum {
 	// 0 = off
 	UI_SET_LED_SCAN_PULSE,
 	UI_SET_LED_HEARTBEAT,
+	// The time of day in the status strip (Settings > Display; settings_t.clock_mode / utc_off_q): 0 off, 1 24 hour,
+	// 2 12 hour; and the UTC offset in minutes
+	UI_SET_CLOCK,
+	UI_SET_UTC_OFFSET,
 	UI_SET_COUNT
 } ui_setting_t;
 

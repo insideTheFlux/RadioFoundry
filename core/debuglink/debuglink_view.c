@@ -377,6 +377,10 @@ static void link_section(dl_text_t *t)
 		(unsigned)u.focus, (unsigned)u.count, (unsigned)u.locked, u.unlock_key, (unsigned)u.gps);
 	dl_text(t, "ui.banner=%s\nui.toast=%s\nui.query=%s\nui.draws=%u\nui.dual=%u\n", u.banner, u.toast, u.query,
 		(unsigned)u.draws, u.dual);
+#if CONFIG_CLOCK
+	dl_text(t, "ui.clock_mode=%u\nui.clock_hm=%u\nui.utc_off_min=%d\n", (unsigned)u.clock_mode, (unsigned)u.clock_hm,
+		(int)u.utc_off_min);
+#endif
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
 	if (board.display != NULL && board.display->panel != NULL) {
 		// A board's hook fills only what it knows: the rest must read as not known, never as stack contents
@@ -478,7 +482,7 @@ static void storage_section(dl_text_t *t)
 	// comes through here, stack-check.md), and the lock not held while formatting
 	const settings_t *sv = settings_begin();
 	unsigned auto_lock_s = sv->auto_lock_s, long_press_ms = sv->long_press_ms, repeat_ms = sv->repeat_ms;
-	unsigned mic_gain = sv->mic_gain, theme = settings_theme(sv), ui_flags = sv->ui_flags;
+	unsigned mic_gain = sv->mic_gain, theme = settings_ui_theme(sv), ui_flags = sv->ui_flags;
 	int ref_trim = sv->ref_trim_ppb;
 	unsigned updown_home = settings_updown_home(sv), low_batt_pct = sv->low_batt_pct, auto_off_min = sv->auto_off_min;
 	unsigned privacy_type = sv->privacy_type[0], privacy_active = sv->privacy_active;

@@ -64,6 +64,10 @@
 //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
 //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
 //   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night)
+//   gpstime:<hhmmss>,<ddmmyy>  a GPS fix with that UTC time and date comes in (the clock follows it when it is on)
+//   clock:<mode>[,<hh:mm>[,<offset>]]  Settings > Display > Clock: off, 24h or 12h, the local time hh:mm, and the UTC
+//                       offset in minutes (the clock is set to that time on 2026-11-18); without a time it stays unset
+//   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast)
 //   splash              draw the boot screen (put it last: nothing redraws over it)
 //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
 //   shot:<name>         save the screen (sim_set_shot_dir)
@@ -77,6 +81,7 @@
 #if CONFIG_SATELLITE_TLE
 #include "satellite/store.h"
 #endif
+#include "clock/wallclock.h"
 // The board is changed at run time here (display, key map): this file defines it writable, the UI sees it const
 #define board board_as_declared
 #include "board.h"
@@ -2479,6 +2484,20 @@ uint8_t ui_svc_gps_power(void)
 	       ui_svc_setting_get(UI_SET_GPS) != 0 ? UI_GPS_POWER_ON : UI_GPS_POWER_OFF;
 }
 
+#if CONFIG_CLOCK
+// The date and time of the latest fix (gpstime:<hhmmss>,<ddmmyy>); none until a script gives one
+static uint32_t sim_fix_hms = 0xFFFFFFFFu, sim_fix_date, sim_fix_ms;
+bool ui_svc_fix_time(uint32_t *utc_hms, uint32_t *date, uint32_t *ms)
+{
+	if (sim_fix_hms == 0xFFFFFFFFu)
+		return false;
+	*utc_hms = sim_fix_hms;
+	*date = sim_fix_date;
+	*ms = sim_fix_ms;
+	return true;
+}
+
+#endif
 bool ui_svc_gps_sat(uint8_t i, ui_gps_sat_t *out)
 {
 	if (i >= SIM_SATS)
@@ -2641,6 +2660,9 @@ void ui_svc_next_aes_key(channel_t *c)
 
 void sim_reset(const sim_geom_t *g, sim_map_t map)
 {
+#if CONFIG_CLOCK
+	sim_fix_hms = 0xFFFFFFFFu;	// no position fix yet
+#endif
 	emergency_on = false;
 	sim_foreign = sim_held = false;
 	disp.width = g->w;
@@ -3798,6 +3820,39 @@ static bool run_token(char *t, char *err, size_t len)
 		advance(200);
 		return true;
 	}
+#if CONFIG_CLOCK
+	if (strcmp(t, "gpstime") == 0 && arg != NULL) {
+		unsigned h, d;
+		if (sscanf(arg, "%u,%u", &h, &d) != 2)
+			return false;
+		sim_fix_hms = h;
+		sim_fix_date = d;
+		sim_fix_ms = hal_millis();
+		advance(1100);
+		return true;
+	}
+	if (strcmp(t, "clock") == 0 && arg != NULL) {
+		char m[8] = "", hm[8] = "";
+		int off = 0;
+		int n = sscanf(arg, "%7[^,],%7[^,],%d", m, hm, &off);
+		ui_st.clock_mode = strcmp(m, "24h") == 0 ? 1 : strcmp(m, "12h") == 0 ? 2 : 0;
+		ui_st.utc_off_min = (int16_t)off;
+		wc_clear();
+		if (n >= 2) {
+			int h, mi;
+			wc_civil_t c = { .year = 2026, .month = 11, .day = 18 };
+			int64_t u;
+			if (sscanf(hm, "%d:%d", &h, &mi) == 2) {
+				c.hour = (uint8_t)h;
+				c.min = (uint8_t)mi;
+				wc_unix_from_civil(&c, &u);
+				wc_set_utc(u - (int64_t)off * 60, hal_millis());	// local time hh:mm at that offset
+			}
+		}
+		advance(1100);
+		return true;
+	}
+#endif
 	if (strcmp(t, "battery") == 0 && arg != NULL) {
 		battery = (uint8_t)atoi(arg);
 		advance(1100);
@@ -3976,6 +4031,7 @@ static bool run_token(char *t, char *err, size_t len)
 }
 
 const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "night" };	// ui_theme_set's order
+const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "cryo", "ember_cryo" };	// ui_theme_set's order
 
 int sim_theme_find(const char *name)
 {
