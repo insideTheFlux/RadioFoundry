@@ -541,17 +541,19 @@ static void test_night_palette(void)
 	ui_strip_set(true);
 	ui_theme_set(UI_THEME_DARK);
 	gfx_init(&disp);
-// The Cryo and Ember Cryo themes (3 and 4): their own ground and default strip, and the highlight colors work as in
+}
+
+// The Cryo and Ember Cryo themes (4 and 5; Night is 3): their own ground and default strip, and the highlight colors work as in
 // the others; Dark, Light and an out of range theme keep their colors
 static void test_extra_themes(void)
 {
 	ui_accent_set(UI_ACCENT_DEFAULT);
-	ui_theme_set(3);
+	ui_theme_set(UI_THEME_CRYO);
 	CHECK(ui_col.bg == RGB565(3, 13, 18) && ui_col.strip_bg == RGB565(170, 236, 246));
 	CHECK(ui_col.strip_warn == RGB565(136, 68, 0) && ui_col.tx == RGB565(255, 104, 40));
 	CHECK(ui_col.idle == ui_col.line);
 	CHECK(ui_col.strip_off == RGB565(96, 96, 96));	// the empty signal bars stay neutral, not the teal divider color
-	ui_theme_set(4);
+	ui_theme_set(UI_THEME_EMBER_CRYO);
 	CHECK(ui_col.bg == RGB565(3, 13, 18) && ui_col.strip_bg == RGB565(255, 176, 48));
 	CHECK(ui_col.strip_warn == RGB565(0, 32, 120) && ui_col.tx == RGB565(255, 76, 60));
 	CHECK(ui_col.idle == ui_col.line);	// the palette slot Ember Cryo saves on a 16-color panel
@@ -565,7 +567,7 @@ static void test_extra_themes(void)
 	CHECK(ui_col.strip_off == ui_col.idle);	// the other themes keep their idle color on the strip
 	ui_theme_set(1);
 	CHECK(ui_col.bg == RGB565(255, 255, 255) && ui_col.strip_bg == RGB565(216, 216, 216));
-	ui_theme_set(9);	// out of range: Dark
+	ui_theme_set(UI_THEME_COUNT + 3);	// out of range: Dark
 	CHECK(ui_col.bg == RGB565(0, 0, 0));
 	ui_theme_set(0);
 }

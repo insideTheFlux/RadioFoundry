@@ -117,6 +117,7 @@ void ui_theme_set(uint8_t theme)
 		ui_col.idle = ui_col.hint_bg = NIGHT_R1;
 		ui_col.pill_fg = RGB565(0, 0, 0);	// on the brightest red
 		ui_col.idle_fg = NIGHT_R4;
+		ui_col.strip_off = ui_col.idle;	// the empty signal bars on the filled strip stay in the reds
 		accent_apply();
 		return;
 	}

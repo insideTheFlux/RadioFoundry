@@ -22,6 +22,7 @@
 #include "fmt.h"
 #if CONFIG_CLOCK
 #include "clock/wallclock.h"
+#include "clock/rtc_sync.h"
 #endif
 #include "i18n.h"
 #include "input/input.h"
@@ -38,6 +39,7 @@
 #define UI_STACK_MAX		6
 #if CONFIG_CLOCK
 static uint32_t clock_fix_ms;	// when the latest position fix the clock took came in (ui_svc_fix_time)
+static bool clock_rtc_read;	// the hardware clock was read for the software one (once after start-up)
 #endif
 #define TOAST_MS		1800
 #define VOLUME_MS		3000	// the volume screen closes this long after the last key, the knob's bar after its last turn
@@ -1987,6 +1989,10 @@ void ui_app_init(void)
 	ev_head = ev_tail = 0;
 #if CONFIG_CLOCK
 	clock_fix_ms = 0;
+	clock_rtc_read = false;
+#if CONFIG_RTC
+	rtc_sync_reset();
+#endif
 #endif
 	sp = 0;
 	stack[0].scr = SCR_HOME;
@@ -2787,6 +2793,13 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 #if CONFIG_CLOCK
 	// The time of day for the status strip: the minute changes redraw it (core/clock; nothing while off or unset)
 	static uint16_t clock_seen = UI_CLOCK_NONE;
+#if CONFIG_RTC
+	// The board's hardware clock, which kept the time through power-off, gives the time before the GPS has a fix
+	if (!clock_rtc_read) {
+		clock_rtc_read = true;
+		(void)rtc_sync_boot(board.rtc, now_ms);
+	}
+#endif
 	// The clock follows the GPS time (or a host's NMEA, which carries it too): the date and time of the latest fix, once
 	// per fix. A fixed position has none. Only this task touches the clock
 	if (ui_st.clock_mode != 0) {
@@ -2795,6 +2808,9 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
 		if (ui_svc_fix_time(&fhms, &fdate, &fms) && fms != clock_fix_ms && wc_unix_from_nmea(fhms, fdate, &fu)) {
 			clock_fix_ms = fms;
 			wc_set_utc(fu, fms);
+#if CONFIG_RTC
+			(void)rtc_sync_fix(board.rtc, fu, fms, now_ms);
+#endif
 		}
 	}
 	uint16_t hm = UI_CLOCK_NONE;

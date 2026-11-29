@@ -624,7 +624,7 @@ run-rf: at1846sTest subaudioTest
 
 # The SKY72310 synthesizer's divider words against the data sheet and a register model, the HR_C5000 variant of the
 # HR_C6000 driver, and the GPS NMEA line framing and receive ring the GPS drivers share
-TESTS   += sky72310Test hrc5000Test nmeaLineTest gpsRxTest wallclockTest
+TESTS   += sky72310Test hrc5000Test nmeaLineTest gpsRxTest wallclockTest rtcSyncTest
 
 sky72310Test: sky72310Test.c $(ROOT)/drivers/rf/sky72310/sky72310.c $(ROOT)/drivers/rf/sky72310/sky72310.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ sky72310Test.c $(ROOT)/drivers/rf/sky72310/sky72310.c
@@ -637,6 +637,9 @@ hrc5000Test: hrc5000Test.c $(HRC5K) $(wildcard $(ROOT)/drivers/modem/hrc5000/*.h
 
 wallclockTest: wallclockTest.c $(CORE)/clock/wallclock.c $(CORE)/clock/wallclock.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ wallclockTest.c $(CORE)/clock/wallclock.c
+
+rtcSyncTest: rtcSyncTest.c $(CORE)/clock/rtc_sync.c $(CORE)/clock/rtc_sync.h $(CORE)/clock/wallclock.c
+	$(CC) $(CFLAGS) -DCONFIG_RTC=1 -DCONFIG_CLOCK=1 -I../../hal -Wshadow -o $@ rtcSyncTest.c $(CORE)/clock/rtc_sync.c $(CORE)/clock/wallclock.c
 
 nmeaLineTest: nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c $(ROOT)/drivers/gps/nmea_line/nmea_line.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ nmeaLineTest.c $(ROOT)/drivers/gps/nmea_line/nmea_line.c
@@ -672,12 +675,13 @@ adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drive
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
 
 run: run-chips
-run-chips: sky72310Test hrc5000Test nmeaLineTest gpsRxTest wallclockTest gpsBaudTest gpsPowerTest adckeysTest codecDescTest
+run-chips: sky72310Test hrc5000Test nmeaLineTest gpsRxTest wallclockTest rtcSyncTest gpsBaudTest gpsPowerTest adckeysTest codecDescTest
 	./sky72310Test
 	./hrc5000Test
 	./nmeaLineTest
 	./gpsRxTest
 	./wallclockTest
+	./rtcSyncTest
 	./gpsBaudTest
 	./gpsPowerTest
 	./adckeysTest
@@ -710,7 +714,7 @@ $(error tools/i18n.py --gen failed (above))
 endif
 # UI drawing: text helpers, changed-row flushing, Home and quick settings at each display class (out/*.ppm to look at)
 UI      := $(CORE)/ui/gfx.c $(CORE)/ui/fonts.c $(CORE)/ui/fmt.c $(CORE)/ui/i18n.c $(CORE)/ui/ui_screens.c $(CORE)/ui/ui_svc_stub.c \
-           $(CORE)/dmr/trunk/t3_sys.c $(CORE)/clock/wallclock.c
+           $(CORE)/dmr/trunk/t3_sys.c $(CORE)/clock/wallclock.c $(CORE)/clock/rtc_sync.c
 TESTS   += gfxTest
 
 gfxTest: gfxTest.c $(UI) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)

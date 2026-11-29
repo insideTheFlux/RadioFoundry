@@ -17,6 +17,9 @@
 #include "radio/tx_limit.h"
 #include "radio/pa_keyup.h"
 #include "storage/storage.h"
+#if CONFIG_RTC
+#include "clock/rtc_sync.h"
+#endif
 #if CONFIG_VOICE_CAPTURE
 #include "dmr/ambe/ambeVoice.h"
 #endif
@@ -380,6 +383,14 @@ static void link_section(dl_text_t *t)
 #if CONFIG_CLOCK
 	dl_text(t, "ui.clock_mode=%u\nui.clock_hm=%u\nui.utc_off_min=%d\n", (unsigned)u.clock_mode, (unsigned)u.clock_hm,
 		(int)u.utc_off_min);
+#if CONFIG_RTC
+	if (board.rtc != NULL) {
+		rtc_sync_status_t rs;
+		rtc_sync_status(&rs);
+		dl_text(t, "rtc.boot=%u\nrtc.writes=%u\nrtc.write_failures=%u\nrtc.last_set_unix=%d\n", (unsigned)rs.boot,
+			(unsigned)rs.writes, (unsigned)rs.failures, (int)rs.last_unix_s);
+	}
+#endif
 #endif
 	dl_text(t, "input.idle_ms=%u\nui.backlight=%u\n", (unsigned)input_idle_ms(), ui_backlight());
 	if (board.display != NULL && board.display->panel != NULL) {
