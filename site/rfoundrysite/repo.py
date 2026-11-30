@@ -223,6 +223,25 @@ def registry(view="site"):
 BOARD_STATUSES = ("supported", "testing", "in_progress", "planned")
 # a board's [status] level as the site's badge: a radio still being brought up reads "in development"
 LEVEL_STATUS = {"supported": "supported", "testing": "testing", "bring-up": "testing"}
+def resolve(r, feature_names, variant_ids):
+	"""A board's switches as the pages read them: the reasons kept, the names listed, the required ones and the resolved
+	switches per variant."""
+	bid = r["id"]
+	r["unsupported_reasons"] = r["unsupported"]
+	r["unsupported"] = list(r["unsupported"])
+	# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
+	r["not_written_reasons"] = r["not_written"]
+	r["not_written"] = list(r["not_written"])
+	r["required"] = make(bid, "print-required").split()
+	r["config"] = {}
+	for v in variant_ids:
+		cfg = dict(l.split("=", 1) for l in make(bid, "print-config", None if v == "full" else v).split())
+		unknown = set(cfg) - set(feature_names)
+		if unknown:
+			raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
+		r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+
+
 def boards(feature_names, variant_ids):
 	"""The registry's boards with their status badge and the resolved switches per variant, and the survey's radios
 	without a board."""
@@ -235,19 +254,11 @@ def boards(feature_names, variant_ids):
 		gal = path("docs", "ux", "screens", r["gallery"])
 		if not os.path.isdir(gal):
 			raise SourceError("boards/%s/board.toml: gallery %s isn't in docs/ux/screens" % (bid, r["gallery"]))
-		r["unsupported_reasons"] = r["unsupported"]
-		r["unsupported"] = list(r["unsupported"])
-		# the hardware can, the board's code doesn't yet (config.mk BOARD_NOT_WRITTEN): never shown as unavailable
-		r["not_written_reasons"] = r["not_written"]
-		r["not_written"] = list(r["not_written"])
-		r["required"] = make(bid, "print-required").split()
-		r["config"] = {}
-		for v in variant_ids:
-			cfg = dict(l.split("=", 1) for l in make(bid, "print-config", None if v == "full" else v).split())
-			unknown = set(cfg) - set(feature_names)
-			if unknown:
-				raise SourceError("make print-config for %s lists unknown switches %s" % (bid, sorted(unknown)))
-			r["config"][v] = sorted(k for k, val in cfg.items() if val == "y")
+		resolve(r, feature_names, variant_ids)
+		# the boards that are images of this radio's other hardware variants (board.toml variant_of): no card of their
+		# own, but the flasher builds for them once the variant is known, so each has what differs per board
+		for vb in r.get("variant_boards", []):
+			resolve(vb, feature_names, variant_ids)
 		out.append(r)
 	# the radio survey's radios without a board (docs/spec/radios.md Port cells, read by the registry)
 	return out, [dict(p, support=p["note"]) for p in reg["planned"]]
