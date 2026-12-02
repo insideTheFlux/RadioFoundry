@@ -3938,6 +3938,11 @@ msgid "Idle steps"
 msgstr "Pasos libre"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_METER_S_UNITS"
+msgid "S units"
+msgstr "Unidades S"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "Brillo"
@@ -3971,6 +3976,11 @@ msgstr "Texto grande"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "Ayuda de comandos"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SIGNAL_METER"
+msgid "Signal meter"
+msgstr "Medidor de señal"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"

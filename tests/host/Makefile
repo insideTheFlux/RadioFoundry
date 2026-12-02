@@ -663,7 +663,10 @@ codecDescTest: codecDescTest.c $(ROOT)/platform/stm32f4/codec_desc.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ codecDescTest.c
 
 # The two-level analog keypad (drivers/input/adckeys) a hand microphone may use
-TESTS   += adckeysTest
+TESTS   += adckeysTest smeterTest
+
+smeterTest: smeterTest.c $(CORE)/ui/ui_smeter.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ smeterTest.c
 
 adckeysTest: adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c $(ROOT)/drivers/input/adckeys/adckeys.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ adckeysTest.c $(ROOT)/drivers/input/adckeys/adckeys.c
@@ -814,8 +817,9 @@ ui-sheets: uiSim
 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
 
 run: run-ui
-run-ui: gfxTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel
+run-ui: gfxTest smeterTest gfxTestZh gfxFbEdgeTest i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestSatellite uiSim beepReel
 	./gfxTest
+	./smeterTest
 	./gfxTestZh
 	./gfxFbEdgeTest
 	./i18nTest
