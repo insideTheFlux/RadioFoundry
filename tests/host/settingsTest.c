@@ -975,6 +975,7 @@ static void test_settings_layout(void)
 		{ offsetof(settings_t, ui_palette), 412 },
 		{ offsetof(settings_t, clock_mode), 413 },
 		{ offsetof(settings_t, utc_off_q), 414 },
+		{ offsetof(settings_t, meter_units), 415 },
 	};
 	CHECK(sizeof(settings_t) == 416);
 	for (unsigned i = 0; i < sizeof(offs) / sizeof(offs[0]); i++) {

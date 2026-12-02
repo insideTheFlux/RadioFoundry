@@ -474,6 +474,9 @@ typedef enum {
 	// 2 12 hour; and the UTC offset in minutes
 	UI_SET_CLOCK,
 	UI_SET_UTC_OFFSET,
+	// The receive signal meter's scale (Settings > Display > Signal meter; settings_t.meter_units): 0 dBm, 1 S units.
+	// Last, so the ids before keep their numbers (the UI flow scripts name settings by number)
+	UI_SET_METER_UNITS,
 	UI_SET_COUNT
 } ui_setting_t;
 

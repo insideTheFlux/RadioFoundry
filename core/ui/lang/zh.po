@@ -3960,6 +3960,11 @@ msgid "12 hour"
 msgstr "12时"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_METER_S_UNITS"
+msgid "S units"
+msgstr "S单位"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -4013,6 +4018,11 @@ msgstr "时钟"
 msgctxt "SET_LABEL_TIME_ZONE"
 msgid "Time zone"
 msgstr "时区"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SIGNAL_METER"
+msgid "Signal meter"
+msgstr "信号表"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"

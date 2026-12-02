@@ -5584,6 +5584,12 @@ static void test_ui_settings(void)
 	CHECK(ui_svc_setting_set(UI_SET_MASTER_POWER, 0) && ui_svc_setting_get(UI_SET_MASTER_POWER) == 0);
 	settings_read(&sv);
 	CHECK(sv.master_power == 0);
+	// The signal meter's scale: dBm (0) until set, then S units in its own field; any nonzero value is S units
+	CHECK(ui_svc_setting_get(UI_SET_METER_UNITS) == 0);
+	CHECK(ui_svc_setting_set(UI_SET_METER_UNITS, 7) && ui_svc_setting_get(UI_SET_METER_UNITS) == 1);
+	settings_read(&sv);
+	CHECK(sv.meter_units == SETTINGS_METER_S_UNITS);
+	CHECK(ui_svc_setting_set(UI_SET_METER_UNITS, 0) && ui_svc_setting_get(UI_SET_METER_UNITS) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 0) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 0);
 	CHECK(ui_svc_setting_set(UI_SET_HOTSPOT_AUTO, 5) && ui_svc_setting_get(UI_SET_HOTSPOT_AUTO) == 1);
 	CHECK(ui_svc_setting_set(UI_SET_MIC_GAIN, 40) && ui_svc_setting_get(UI_SET_MIC_GAIN) == 10);

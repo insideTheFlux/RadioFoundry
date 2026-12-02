@@ -6884,6 +6884,9 @@ static const tr_id_t n_utc_offset[] = { TRX(SET_VALUE_UTC_M12, "UTC-12"), TRX(SE
 	TRX(SET_VALUE_UTC_P10_30, "UTC+10:30"), TRX(SET_VALUE_UTC_P11, "UTC+11"), TRX(SET_VALUE_UTC_P12, "UTC+12"),
 	TRX(SET_VALUE_UTC_P12_45, "UTC+12:45"), TRX(SET_VALUE_UTC_P13, "UTC+13"), TRX(SET_VALUE_UTC_P14, "UTC+14") };
 #endif
+// Settings > Display > Signal meter (UI_SET_METER_UNITS): the receive meter in dBm, or in S units (ui_smeter.h)
+static const int16_t v_meter[] = { 0, 1 };
+static const tr_id_t n_meter[] = { TRX(SET_VALUE_METER_DBM, "dBm"), TRN(SET_VALUE_METER_S_UNITS, "S units") };
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -6909,6 +6912,8 @@ static const set_item_t s_display[] = {
 	LIST(TRN(SET_LABEL_CLOCK, "Clock"), "time of day hour", UI_SET_CLOCK, v_clock, n_clock),
 	LIST(TRN(SET_LABEL_TIME_ZONE, "Time zone"), "UTC offset clock", UI_SET_UTC_OFFSET, v_utc_offset, n_utc_offset),
 #endif
+	LIST(TRN(SET_LABEL_SIGNAL_METER, "Signal meter"), "S-meter RSSI dBm S9 signal strength units", UI_SET_METER_UNITS,
+	     v_meter, n_meter),
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
