@@ -88,6 +88,11 @@ The rest of this section is simulator renders with set signal levels, to show th
 | ![Display settings with Signal meter set to S units](smeter/settings_signal_meter.png) | ![Home on 2 m, -101 dBm](smeter/home_2m_dbm.png) | ![Home on 2 m, S7](smeter/home_2m_s_units.png) |
 | Last row of Settings > Display | 2 m simplex, -101 dBm | The same signal: S7 |
 
+The same signals in both settings, Home's meter line at seven levels. The dBm bar spans -120 to -60 dBm; the S bar
+lights a segment per S unit and fills at S9, so a weak signal shows more of the bar in S units:
+
+![The meter line in dBm and in S units at -125, -113, -101, -93, -83, -73 and -53 dBm](smeter/dbm_vs_s_units.png)
+
 Dual watch with a 2 m channel on A and a 70 cm channel on B. In S units the level goes at the end of the receiving
 line, in a smaller font; in dBm the line keeps the bar alone.
 
