@@ -161,6 +161,10 @@ void wx4818n_compander(wx4818n_t *c, bool on, bool tx);
 // A beep from the tone generator at hz, in receive; hz 0 stops it and puts back the receive audio words of a digital
 // or analog channel (0x2A, 0x19, 0x18), which the beep changed
 void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital);
+// TEST: a receiver's AF output on the tone generator with the generator off (0x2A as wx4818n_beep sets it,
+// 0x16 left off), so the output is quiet while the receiver runs; false puts the receiver back (0x2A analog
+// or digital, as wx4818n_mode)
+void wx4818n_af_quiet(wx4818n_t *c, bool quiet, bool digital);
 // The sub-audio detector restarted (after its tone was lost)
 void wx4818n_tone_reset(wx4818n_t *c);
 // Output idx (0..15) on or off; written when it changes (each output's first write always)

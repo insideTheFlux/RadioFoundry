@@ -764,7 +764,7 @@ static bool rx2_call(const radio_sm_t *sm)
 	if (board.rx2 != NULL && sm->rx2_on) {
 		rx2_status_t st;
 		board.rx2->status(&st);
-		return st.active;
+		return st.active && !st.sense;	// a sensed DMR carrier isn't a call: the main receiver would have to look
 	}
 #endif
 	(void)sm;
@@ -4875,6 +4875,9 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 	}
 	if (air_mode(ch.mode)) {
 		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25 or NXDN channel
+	}
+	if (radio_am_channel(&ch)) {
+		return false;	// ... nor AM: an air band channel is stored as FM, but only the main side receives AM
 	}
 	t->rx_hz = ch.rx_hz;
 	t->mode = ch.mode;
