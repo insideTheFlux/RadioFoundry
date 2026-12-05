@@ -64,7 +64,7 @@ typedef void (*vector_t)(void);
 #pragma GCC diagnostic ignored "-Woverride-init"
 __attribute__((section(".isr_vector"), used)) const vector_t at32_vectors[16 + AT32_IRQ_COUNT] = {
 	[2 ... 16 + AT32_IRQ_COUNT - 1] = Default_Handler,
-	[0] = (vector_t)(uintptr_t)_estack,
+	[0] = (vector_t)(uintptr_t)(0x20000000u + 128u * 1024u - 272u),	// TEST: inside 128 KB for a bootloader that checks; the reset handler moves the stack
 	[1] = Reset_Handler,
 	[2] = NMI_Handler,
 	[3] = HardFault_Handler,
@@ -104,6 +104,7 @@ __attribute__((section(".isr_vector"), used)) const vector_t at32_vectors[16 + A
 
 __attribute__((noreturn)) void Reset_Handler(void)
 {
+	__asm volatile("msr msp, %0" : : "r"(_estack));	// TEST: the real stack top, above 128 KB
 	// The bootloader jumps here with its own vector table and maybe its interrupts still set up
 	__disable_irq();
 	SysTick->CTRL = 0;
@@ -122,6 +123,16 @@ __attribute__((noreturn)) void Reset_Handler(void)
 	for (uint32_t *d = _sbss; d < _ebss;) {
 		*d++ = 0;
 	}
+	// TEST: the scheduler's start reloads MSP from the vector table's word 0, which stays under 128 KB for the
+	// bootloader: run from a RAM copy whose word 0 is the real top
+	static vector_t ram_vectors[16 + AT32_IRQ_COUNT] __attribute__((aligned(512)));
+	for (uint32_t i = 0; i < 16u + AT32_IRQ_COUNT; i++) {
+		ram_vectors[i] = at32_vectors[i];
+	}
+	ram_vectors[0] = (vector_t)(uintptr_t)_estack;
+	SCB->VTOR = (uint32_t)ram_vectors;
+	__DSB();
+	__ISB();
 	msp_stack_fill();	// the interrupt handlers' stack, before anything else uses it deeply
 	__libc_init_array();
 	__enable_irq();	// PRIMASK as after a reset: the RTOS masks by BASEPRI

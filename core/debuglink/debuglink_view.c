@@ -268,6 +268,17 @@ static void hotspot_section(dl_text_t *t)
 	dl_text(t, "hostlink=%s\n", (unsigned)m < 4 ? modes[m] : "?");
 	dl_text(t, "hostlink.left=%s\n", (unsigned)l < 5 ? leaves[l] : "?");
 	dl_text(t, "hostlink.noise=%lu\n", (unsigned long)hostlink_hotspot_noise());
+	{
+		// TEST ONLY: platform/at32f43x/main.c's RAM probe (weak: other platforms have none)
+		extern uint32_t ramprobe_eopb0 __attribute__((weak)), ramprobe_kb __attribute__((weak)),
+			ramprobe_fault __attribute__((weak)), ramprobe_bad __attribute__((weak));
+
+		if (&ramprobe_kb != NULL) {
+			dl_text(t, "ram.eopb0=%04lx\nram.kb=%lu\nram.fault=%02lx\nram.bad=%02lx\n",
+				(unsigned long)ramprobe_eopb0, (unsigned long)ramprobe_kb, (unsigned long)ramprobe_fault,
+				(unsigned long)ramprobe_bad);
+		}
+	}
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
 #if CONFIG_DMR_IP_GATEWAY
