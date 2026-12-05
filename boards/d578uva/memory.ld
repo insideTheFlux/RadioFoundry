@@ -10,9 +10,9 @@
 MEMORY
 {
 	FLASH  (rx)  : ORIGIN = __app_start, LENGTH = 0x08100000 - __app_start
-	RAM    (xrw) : ORIGIN = 0x20000000, LENGTH = 128K - 272
+	RAM    (xrw) : ORIGIN = 0x20000000, LENGTH = 384K - 272
 	/* The crash record and the restart cause's words, kept across a reset (platform/at32f43x/common.ld) */
-	KEPT   (rw)  : ORIGIN = 0x20000000 + 128K - 272, LENGTH = 272
+	KEPT   (rw)  : ORIGIN = 0x20000000 + 384K - 272, LENGTH = 272
 }
 
 INCLUDE common.ld
