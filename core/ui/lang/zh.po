@@ -3955,6 +3955,11 @@ msgid "Idle steps"
 msgstr "空闲步骤"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_METER_S_UNITS"
+msgid "S units"
+msgstr "S单位"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
 msgid "Brightness"
 msgstr "亮度"
@@ -3988,6 +3993,11 @@ msgstr "大字体"
 msgctxt "SET_LABEL_HINT_ROW"
 msgid "Hint row"
 msgstr "提示行"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SIGNAL_METER"
+msgid "Signal meter"
+msgstr "信号表"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"

@@ -6864,6 +6864,9 @@ static const set_item_t s_sigtones[] = {
 	ACTION(TRN(SIG_ROW_IDLE_STEPS, "Idle steps"), "signaling chain frequency length pitch channel free", SA_SIG_IDLE),
 };
 #endif
+// Settings > Display > Signal meter (UI_SET_METER_UNITS): the receive meter in dBm, or in S units (ui_smeter.h)
+static const int16_t v_meter[] = { 0, 1 };
+static const tr_id_t n_meter[] = { TRX(SET_VALUE_METER_DBM, "dBm"), TRN(SET_VALUE_METER_S_UNITS, "S units") };
 static const set_item_t s_display[] = {
 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
@@ -6879,6 +6882,8 @@ static const set_item_t s_display[] = {
 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
 		UI_SET_LABEL_FIRST),
 #endif
+	LIST(TRN(SET_LABEL_SIGNAL_METER, "Signal meter"), "S-meter RSSI dBm S9 signal strength units", UI_SET_METER_UNITS,
+	     v_meter, n_meter),
 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
 	// can't read the English
 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
