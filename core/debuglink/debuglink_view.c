@@ -272,6 +272,17 @@ static void hotspot_section(dl_text_t *t)
 				(unsigned long)ramprobe_bad);
 		}
 	}
+	{
+		// TEST ONLY: platform/at32f43x/main.c's RTC read
+		extern void rtcprobe_read(uint32_t out[5]) __attribute__((weak));
+		if (rtcprobe_read != NULL) {
+			uint32_t r[5];
+			rtcprobe_read(r);
+			dl_text(t, "rtc.bpdc=%08lx\nrtc.time=%08lx\nrtc.date=%08lx\nrtc.sts=%08lx\nrtc.bpr0=%08lx\n",
+				(unsigned long)r[0], (unsigned long)r[1], (unsigned long)r[2], (unsigned long)r[3],
+				(unsigned long)r[4]);
+		}
+	}
 	dl_text(t, "usb.network=%u\nusb.net_up=%u\n", hostlink_network_mode(),
 		(board.netif != NULL) && board.netif->up());
 #if CONFIG_DMR_IP_GATEWAY
