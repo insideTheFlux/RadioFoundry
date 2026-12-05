@@ -9,6 +9,7 @@
 #include "i18n.h"
 #include "ui_svc.h"
 #include "ui_svc_aprs.h"
+#include "ui_smeter.h"
 #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
 #include "config.h"
 #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
@@ -1368,15 +1369,32 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		gfx_text(f, x, y, buf, ui_col.fg);
 }
 
-// RX signal meter: segments for -120 .. -60 dBm
-static void draw_meter(int x, int y, int w, int h, int16_t dbm)
+// The signal's value: "-87 dBm", or in S units (Settings > Display > Signal meter, ui_smeter.h) "S7", "S9+20"
+static void sb_signal(sbuf_t *b, int16_t dbm, bool s_units)
+{
+	if (!s_units) {
+		sb_i32(b, dbm);
+		sb_str(b, " dBm");
+		return;
+	}
+	sb_str(b, "S");
+	sb_i32(b, smeter_s(dbm));
+	int over = smeter_over(dbm);
+	if (over > 0) {
+		sb_str(b, "+");
+		sb_i32(b, over);
+	}
+}
+
+// RX signal meter: segments for -120 .. -60 dBm, or in S units one an S unit, S1..S9, and the tenth over S9
+static void draw_meter(int x, int y, int w, int h, int16_t dbm, bool s_units)
 {
 	int seg = 10;
 	int pitch = w / seg;
-	int lit = (dbm + 120) * seg / 60;
+	int lit = s_units ? smeter_segments(dbm) : (dbm + 120) * seg / 60;
 	if (lit < 0) lit = 0;
 	if (lit > seg) lit = seg;
-	if (dbm > -120 && lit == 0)
+	if (!s_units && dbm > -120 && lit == 0)
 		lit = 1;
 	for (int i = 0; i < seg; i++) {
 		if (i < lit)
@@ -2180,11 +2198,10 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 	if (y + L->small->h <= L->hint_y) {
 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
 		sb_init(&b, buf, sizeof buf);
-		sb_i32(&b, dbm);
-		sb_str(&b, " dBm");
+		sb_signal(&b, dbm, s->s_units);
 		int tw = gfx_text_width(L->small, buf);
 		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
+		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm, s->s_units);
 	}
 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
@@ -2290,11 +2307,10 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-		sb_i32(&b, v->rssi_dbm);
-		sb_str(&b, " dBm");
+		sb_signal(&b, v->rssi_dbm, s->s_units);
 		int tw = gfx_text_width(big, buf);
 		gfx_text(big, w - tw, y, buf, ui_col.fg);
-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm, s->s_units);
 		if (!two)
 			break;
 #if CONFIG_AIR
@@ -2994,8 +3010,24 @@ static void dual_activity(const radio_view_t *v, const ui_state_t *s, int y, int
 			if (k)
 				sb_str(&b, TR(DUAL_STATE_MUTED, ", muted"));
 			int x = gfx_text(sm, 0, y, buf, ui_col.rx) + sm->w;
-			if (w - x >= 4 * sm->w)
-				draw_meter(x, y + sm->h / 4, w - x, sm->h / 2, d->pane[i].rssi_dbm);
+			if (w - x >= 4 * sm->w) {
+				// In S units the value goes at the line's end, a size smaller and off the screen's edge, where
+				// the bar keeps room; else the bar alone, as in dBm
+				int mw = w - x;
+				if (s->s_units) {
+					char sv[12];
+					sbuf_t sb;
+					sb_init(&sb, sv, sizeof sv);
+					sb_signal(&sb, d->pane[i].rssi_dbm, true);
+					const font_t *tf = L->tiny;
+					int stw = gfx_text_width(tf, sv) + tf->w / 2;
+					if (mw - stw - sm->w >= 3 * sm->w) {
+						gfx_text(tf, w - stw, y + (sm->h - tf->h) / 2, sv, ui_col.fg);
+						mw -= stw + sm->w;
+					}
+				}
+				draw_meter(x, y + sm->h / 4, mw, sm->h / 2, d->pane[i].rssi_dbm, s->s_units);
+			}
 			y += sm->h;
 			lines--;
 		}

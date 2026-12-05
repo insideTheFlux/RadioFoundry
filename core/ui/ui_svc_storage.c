@@ -328,6 +328,8 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return settings_updown_home_of(SETTINGS_FIELD(updown_home));
 	case UI_SET_LABEL_FIRST:
 		return (SETTINGS_FIELD(updown_home) & SETTINGS_HOME_LABEL_FIRST) != 0;
+	case UI_SET_METER_UNITS:
+		return SETTINGS_FIELD(meter_units) == SETTINGS_METER_S_UNITS ? 1 : 0;
 	case UI_SET_LOW_BATTERY:
 		return SETTINGS_FIELD(low_batt_pct);
 	case UI_SET_AUTO_OFF_MIN:
@@ -478,6 +480,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 #endif
 		st = settings_begin();
 		st->ui_flags = (uint8_t)(value != 0 ? st->ui_flags | ui_flag(id) : st->ui_flags & ~ui_flag(id));
+		settings_end(hal_millis());
+		return true;
+	case UI_SET_METER_UNITS:
+		st = settings_begin();
+		st->meter_units = value != 0 ? SETTINGS_METER_S_UNITS : SETTINGS_METER_DBM;
 		settings_end(hal_millis());
 		return true;
 	case UI_SET_LABEL_FIRST:

@@ -265,6 +265,10 @@ typedef struct {
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
+	// The receive signal meter's scale (Settings > Display > Signal meter; appended: an older record reads 0, dBm):
+	// SETTINGS_METER_DBM or SETTINGS_METER_S_UNITS
+	uint8_t meter_units;
+	uint8_t reserved12[3];		// 0
 } settings_t;
 
 // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
@@ -280,6 +284,8 @@ typedef struct {
 #define SETTINGS_CP_RX_EXT		0x02u	// receive past the band table is on (not about the codeplug: the free bit here)
 #define SETTINGS_T3_STUN		0x80u	// t3_stun: a stun is kept (bits 0-6 say on which system)
 #define SETTINGS_T3_KILLED		0x01u	// t3_kill: killed
+#define SETTINGS_METER_DBM		0u	// meter_units: dBm, as an older record reads
+#define SETTINGS_METER_S_UNITS		1u	// ... S units, S9 = -93 dBm (ui_smeter.h)
 
 #define SETTINGS_ZONE_JRN_NONE		0u	// zone_jrn_kind
 #define SETTINGS_ZONE_JRN_ADD		1u
