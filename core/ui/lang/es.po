@@ -3638,6 +3638,16 @@ msgid "Night (red)"
 msgstr "Noche (rojo)"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_CRYO"
+msgid "Cryo"
+msgstr "Cryo"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_EMBER_CRYO"
+msgid "Ember Cryo"
+msgstr "Ember Cryo"
+
+#: core/ui/ui_menus.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
 msgstr "Predet."

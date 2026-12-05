@@ -258,7 +258,10 @@ typedef struct {
 	uint8_t sig_fm[3];
 	uint8_t bt_off;			// Settings > Connections > Bluetooth off (board_bt_enable; was reserved11[0]: an
 					// older record reads 0, on, as before)
-	uint8_t reserved11;		// 0
+	// The extra color themes (Settings > Display > Theme; was reserved11: an older record reads 0): 0 = the theme
+	// field decides, SETTINGS_PALETTE_* otherwise. The theme field is kept 0 (Dark) beside one, so firmware without
+	// the extra themes shows Dark
+	uint8_t ui_palette;
 	// DMR AES: the end of the MI positions reserved for our overs (dmrAesSeq_t, dmr-voice.md 5.1; appended: an older
 	// record reads 0, no position yet). A restart starts here, past every position sent
 	uint32_t aes_mi_res;
@@ -368,6 +371,15 @@ static inline void settings_set_aprs_cp_ssid(settings_t *s, uint8_t ssid_plus_1)
 // Each reader has an _of form that takes the field's value, for a caller that read just that field (SETTINGS_FIELD)
 static inline uint8_t settings_theme_of(uint8_t theme) { return theme & SETTINGS_SMALL_MASK; }
 static inline uint8_t settings_theme(const settings_t *s) { return settings_theme_of(s->theme); }
+// settings_t.ui_palette: the extra color themes
+#define SETTINGS_PALETTE_CRYO		1u
+#define SETTINGS_PALETTE_EMBER_CRYO	2u
+// The theme as ui_theme_set numbers it: 0 dark, 1 light, 2 high contrast, 3 night, 4 Cryo, 5 Ember Cryo
+static inline uint8_t settings_ui_theme(const settings_t *s)
+{
+	return s->ui_palette >= SETTINGS_PALETTE_CRYO && s->ui_palette <= SETTINGS_PALETTE_EMBER_CRYO ?
+	       (uint8_t)(3u + s->ui_palette) : settings_theme(s);
+}
 static inline uint8_t settings_updown_home_of(uint8_t updown_home)
 {
 	return (updown_home & 3u) <= 2u ? updown_home & 3u : 0;
