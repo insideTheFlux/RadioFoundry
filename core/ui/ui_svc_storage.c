@@ -320,8 +320,11 @@ static __attribute__((noinline)) int32_t setting_get_flash(uint8_t id)
 		return (SETTINGS_FIELD(ui_flags) & ui_flag(id)) != 0;
 	case UI_SET_VIBRATE:
 		return (SETTINGS_FIELD(ui_flags) & SETTINGS_UI_NO_VIBRATE) == 0;
-	case UI_SET_THEME:
-		return settings_theme_of(SETTINGS_FIELD(theme));
+	case UI_SET_THEME: {
+		uint8_t pal = SETTINGS_FIELD(ui_palette);
+		return pal >= SETTINGS_PALETTE_CRYO && pal <= SETTINGS_PALETTE_EMBER_CRYO ? 3 + pal :
+		       settings_theme_of(SETTINGS_FIELD(theme));
+	}
 	case UI_SET_ACCENT:
 		return SETTINGS_FIELD(accent) & SETTINGS_ACCENT_COLOR;
 	case UI_SET_STRIP:
@@ -507,7 +510,11 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 	case UI_SET_AUTO_OFF_MIN:
 		st = settings_begin();
 		if (id == UI_SET_THEME) {
-			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | clamp16(value, 0, 3));
+			// 0..3 (dark, light, high contrast, night) are the theme field alone; 4 Cryo and 5 Ember Cryo are an extra
+			// palette with the theme field at Dark, which is what firmware without the extra themes reads
+			uint16_t th = clamp16(value, 0, 5);
+			st->ui_palette = th >= 4 ? (uint8_t)(th - 3) : 0;
+			st->theme = (uint8_t)((st->theme & ~SETTINGS_SMALL_MASK) | (th >= 4 ? 0 : th));
 		} else if (id == UI_SET_ACCENT) {
 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));
