@@ -16,6 +16,16 @@ void app_start(void);	// core/app: creates the tasks
 // bus faults are ignored (FAULTMASK + BFHFNMIGN) and counted, every word is restored, so an alias into live RAM
 // leaves it as it was
 uint32_t ramprobe_eopb0, ramprobe_kb, ramprobe_fault, ramprobe_bad;
+// TEST ONLY: the battery powered domain and the ERTC as they are (reference manual 4.3.20, 17.4), read, never written:
+// CRM_BPDC, ERTC_TIME, ERTC_DATE, ERTC_STS, ERTC_BPR0. A live backup cell keeps what the stock firmware set
+void rtcprobe_read(uint32_t out[5])
+{
+	out[0] = *(volatile uint32_t *)0x40023870u;
+	out[1] = *(volatile uint32_t *)0x40002800u;
+	out[2] = *(volatile uint32_t *)0x40002804u;
+	out[3] = *(volatile uint32_t *)0x4000280Cu;
+	out[4] = *(volatile uint32_t *)0x40002850u;
+}
 static void ram_probe(void)
 {
 	enum { BLOCKS = 6 };
