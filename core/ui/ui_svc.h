@@ -464,6 +464,9 @@ typedef enum {
 	// UI_SIG_STEP(event, step, Hz, ms). Write only
 	UI_SET_SIG_STEP,
 	UI_SET_BLUETOOTH,	// use the Bluetooth module or ignore it, powered either way (CONFIG_BT_PTT; bt_off inverted)
+	// The receive signal meter's scale (Settings > Display > Signal meter; settings_t.meter_units): 0 dBm, 1 S units.
+	// Last, so the ids before keep their numbers (the UI flow scripts name settings by number)
+	UI_SET_METER_UNITS,
 	UI_SET_COUNT
 } ui_setting_t;
 
