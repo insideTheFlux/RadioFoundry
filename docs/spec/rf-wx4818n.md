@@ -223,6 +223,9 @@ this chip's: it is a separate receiver (a KTMicro part, or an RDA5807 that does 
 no AM demodulator, so an air band channel plays as FM. A board refuses the unwritten transmit features with a
 WX4818N in the slot instead of sending a carrier without its audio.
 
+As an air band LO, `wx4818n_lo_run` runs above the signal (137-166 MHz, inside the range its VHF LOs use). Below
+it (79-108 MHz) is untested on this class.
+
 ## 10. Open questions
 
 | Item | Status |

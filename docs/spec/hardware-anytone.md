@@ -14,7 +14,8 @@ by its class ([rf-wx4818n.md](rf-wx4818n.md); diagnostics line 13 shows the resu
 probe runs once a boot, the two classes in turn per slot. With a WX4818N as side A's transceiver the radio refuses the
 transmit audio not yet written for that class (1750 Hz and keyed tones, P25 and NXDN transmit), and VOX never keys.
 DTMF and APRS transmit work ([rf-wx4818n.md](rf-wx4818n.md) sections 5.1, 5.2: the audio input pin's source select,
-`wx4818n_tx_aux`). With a WX4818N in either of side B's slots (chips 1 and 3) the radio refuses the air band.
+`wx4818n_tx_aux`). With a WX4818N as side B's LO (chip 3) the air band LO runs above the signal; with a QA4818N in slot 1
+it also stops that chip's tone generator.
 The broadcast FM receiver plays through the speaker gate side A uses, so side A's chips are switched off while it plays
 (`bc_power`); `boards/d578uva/hil/test_bcast_side_a.py` reads chip 0's run state around the broadcast band.
 On the AT-D868UV, every bus (the SCT3258 host port, the LCD, the SPI NAND, the AT1846S and I2C) is bit-banged on GPIO; no bus uses an SPI, I2C or EXMC peripheral. Loading our firmware looks possible: native USB, a documented vendor
