@@ -114,6 +114,50 @@ Deviation is not measured.
 The VCO needs a relock near 409.5 + 13n MHz (n = 0 to 6): within 150.01 kHz of a point, but not on the point itself,
 the key-up continues 0x60 = 0x000F, 2 ms, 0x56 = 0, 0x56 = 2, 2 ms, then 0x60 back to the range value.
 
+### 5.1 Transmit audio input pin (line-in)
+
+The audio input pin carries audio the microcontroller synthesizes on a timer DAC (DTMF, APRS and other FM tones); the
+microphone is muted by the board. A WX4818N selects the source and sets the drive (`wx4818n_tx_aux`), in order:
+
+| Step | Writes |
+|---|---|
+| 1 | 0x10 = 0x0041, 0x11 = 0x000A, 0x18 = 0x2068 (transmit audio source select) |
+| 2 | 0x31 = drive \| 0x1000 (the board's calibrated line level; 0 = off) |
+| 3 | 0x19 = 0x03A5 (the tone / line-in transmit path: base 0x0381 \| transmit 0x04 \| tone 0x20) |
+
+The level is the board's calibrated line drive; a WX4818N takes it directly on 0x31, as its voice drive does, and the
+per-band base the QA4818N class forms a 0x40 deviation word from does not apply.
+
+This is a **different sequence** from the QA4818N class, not the same registers. The stock routine branches on the
+chip class: a WX4818N selects the source on 0x10 / 0x11 / 0x18 and uses no register page; the QA4818N class writes
+0x18 = 0x4125 then a page-1 0x17 source word. The transmit path (tone vs voice) is not a separate register on a
+WX4818N: it is the 0x19 mode bit 0x20 (set for tone / line-in, clear for voice — section 5.2), where the QA4818N
+class uses page-1 0x1B (0x05 tone, 0x04 voice).
+
+### 5.2 Microphone again after the input pin
+
+Returning from the input pin to the microphone mid-transmission (`wx4818n_tx_mic`, the counterpart of the QA4818N
+class's `qa4818_tx_mic`) writes the real microphone words (`wx4818n_mic`, the board's mic word), the voice drive on
+0x31 (the board's voice calibration, not the line level) and the 0x19 voice path (0x0385 = base 0x0381 \| transmit
+0x04, bit 0x20 clear). It must restore the real microphone words, not the input pin's source select
+(`wx4818n_tx_aux`'s 0x10 = 0x0041, 0x18 = 0x2068): a plain voice key-up (below) never used that select, so a return
+from the input pin that left the chip on it found no audio at all (the MCU had stopped driving the pin) until the
+next key-up reset it (bench-found).
+
+The key-up microphone words in section 5 step 5 (0x10 = 0xA380 \| level, 0x18 = 0x006E) are the microphone
+pre-amplifier set-up, and `wx4818n_tx_run` leaves them alone for a plain voice key-up: overwriting them with the
+source select on every key-up broke mic gain on the bench. That select is only `wx4818n_tx_aux`'s, for the input
+pin; `wx4818n_tx_mic` undoes it. DTMF and APRS transmit (the input pin, section 5.1) are written and tested on air
+(an IRLP repeater linked and unlinked by DTMF; APRS packets reached a digipeater and aprs.fi), but the line level's
+deviation is not measured.
+
+On air, the microphone sounds noticeably quieter after a DTMF digit than before one, for the rest of that
+transmission (not a gradual recovery: stays low until the next key-up). The register state after
+`wx4818n_tx_mic` matches a fresh key-up's exactly (checked word for word), and the compander is off for analog voice
+either way, so this is not a register this driver writes — some other chip-internal state (a gain or limiter loop)
+seems to not reset from a register rewrite alone. Not understood yet; a reset of the chip's run state
+(`wx4818n_run`) around the return, instead of just the registers above, is untried.
+
 ## 6. Sub-audio
 
 Registers 0x2C to 0x2F carry the CTCSS and DCS encoder and decoder. 0x2E is a data port: the top bits tag what the low
@@ -163,9 +207,21 @@ from the board in `wx4818n_board_t` (the band table, 0x48 by channel, the microp
 Analog transmit takes the calibrated drive with the tone's level. Digital transmit writes 0x31 = 0, as the QA4818N
 class does for DMR: the baseband modulates.
 
-Not written yet for this class: the tone generator in FM transmit (1750 Hz, keyed tones), the audio input pin (DTMF,
-APRS, P25 and NXDN transmit), the voice level for VOX and an air band LO. A board refuses those with a WX4818N in the
-slot instead of sending a carrier without its audio.
+The audio input pin's source select, path and drive (`wx4818n_tx_aux`, section 5.1 — DTMF, APRS) and the counterpart
+that returns to the microphone mid-transmission (`wx4818n_tx_mic`, section 5.2 — the real microphone words, the
+voice drive and the 0x19 voice path) are written and wired into a board; DTMF and APRS are tested on air. A plain
+voice key-up (`wx4818n_tx_run`) never touches the source select, keeping the microphone words from section 5 step 5,
+so the microphone and the input pin do not share one register state: the board's microphone-mute line picks which
+audio physically reaches the chip, but `wx4818n_tx_mic` must still put the chip's own registers back to the
+microphone state, not just unmute.
+
+Not written yet for this class: the keyed-tone generator in FM transmit (the 1750 Hz burst). `wx4818n_beep` is the
+generator, but the stock's transmit-tone set-up (its path, deviation and the mid-tone key) sits inside a larger
+signalling state machine still to be reverse-engineered. The voice level for VOX has no known register (the stock
+reads only RSSI, noise and the carrier flag at run time, never a voice level), so VOX stays off. Air band AM is not
+this chip's: it is a separate receiver (a KTMicro part, or an RDA5807 that does FM broadcast only); the main chip has
+no AM demodulator, so an air band channel plays as FM. A board refuses the unwritten transmit features with a
+WX4818N in the slot instead of sending a carrier without its audio.
 
 ## 10. Open questions
 
@@ -176,3 +232,8 @@ slot instead of sending a carrier without its audio.
 | Transmit bandwidth | no register found; 0x48 differs by bandwidth in receive |
 | Noise and RSSI scale | **Resolved** from the stock, with the slope bench-measured: the RSSI (0x02) is on the chip's own scale, not the QA4818N class's shared gain-code scale (an empty channel reads far over the QA4818N class's gain codes). The factory's calibration block holds the receive-level reference (the "base") — one word for wide band, one for narrow — which is the squelch and meter reference. The geometry, from the stock: the squelch opens 16 raw steps below the base; the signal-present point is 8 raw steps below the base, with the carrier flag (0x0E bit 14); the S-meter's four bars are at the base and 20 raw steps above it, each (base, base + 20, base + 40, base + 60); the band selects which base word. The driver maps it to dBm (`wx4818n_rssi_dbm`) by taking the base as the first meter bar (−118 dBm on the core's S-meter scale) and 20 raw steps as 5 dB (0.25 dB per step), clamped only at the floor (−160 dBm; no ceiling, since a strong raw value is still a meaningful level). The raw geometry is from the stock; the 0.25 dB/step slope is bench-measured (a transmitter's known power steps against the raw value, independent of the dBm formula) and matches the register's width (10 bits, double the QA4818N class's 9: half the dB per count for the same span); the absolute dBm anchor is inferred from aligning the stock's meter with the core's S-meter scale, not measured |
 | Microphone level table | five levels seen; a sixth may exist |
+| 0x10 = 0x41 source select | the transmit audio source select (sections 5.1, 5.2) is 0x10 = 0x0041, 0x11 = 0x000A, 0x18 = 0x2068; the 0x10 value is the chip-class flag (1) left in the argument register, so its exact meaning (a source index?) is inferred, not measured |
+| 0x19 transmit path bit | base 0x0381 (the stock writes this, and the clean 0x03A1 / 0x0385 mode words agree on it); bit 0x04 marks transmit active, bit 0x20 selects tone / line-in (set) over voice (clear). So voice transmit = 0x0385, tone / line-in = 0x03A5. Bit 0x20 overlaps the receive analog-mode bit (section 4), so the path is set after the mode. From the stock, untested on hardware |
+| Key-up vs mid-transmission microphone | **Resolved** on the bench: a plain voice key-up keeps the key-up microphone words (0x10 = 0xA380 \| level, 0x18 = 0x006E, the pre-amplifier set-up) — overwriting them with the source select broke mic gain. The source select (0x10 = 0x41, 0x18 = 0x2068) and the 0x19 path bit (tone 0x03A5, voice 0x0385) are only `wx4818n_tx_aux`'s, for the input pin; `wx4818n_tx_mic` puts the real microphone words back instead (sections 5.1, 5.2). Open: on air the mic sounds quieter after a DTMF digit than before one, for the rest of that transmission, though the registers after `wx4818n_tx_mic` match a fresh key-up's exactly |
+| VOX voice level | no microphone / voice amplitude register was found for this class. The stock's runtime register reads are all RSSI (0x02), noise (0x01) and the carrier flag (0x0E) for squelch; none reads a voice level. The QA4818N class reads 0x64 (the BK4819 voice amplitude); the WX4818N / BK4818 equivalent, if any, needs the data sheet or a bench probe (read candidate registers while the microphone has signal). VOX stays off for this class |
+| Tone generator enable (0x16) | the beep / keyed-tone generator enable is 0x16 = 0xC800 (the stock value); an earlier 0xB000 was a guess. 0x16 = 0 stops it |
