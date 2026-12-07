@@ -635,12 +635,17 @@ static void test_bcast_dual_rx2(void)
 	run(100);
 	CHECK(bc.audio && r2.audio);
 
-	// A DMR carrier the second receiver only senses isn't a call: the station plays on
-	r2.sense = r2.active = true;
+	// A DMR channel on the other side, which the second receiver only senses: not a call, the station plays on, and
+	// that receiver's raw sound (DMR noise and ID tones) stays out of the speaker. The path opens again for FM
+	r2.sense = true;
 	run(100);
-	CHECK(bc.audio && sm.view.bcast);
+	CHECK(bc.audio && !r2.audio && sm.view.bcast);
+	r2.active = true;	// its carrier
+	run(100);
+	CHECK(bc.audio && !r2.audio && sm.view.bcast);
 	r2.sense = r2.active = false;
 	run(100);
+	CHECK(bc.audio && r2.audio);
 
 	// PTT on a station is refused, and silences the station while it is held
 	ptt(true);

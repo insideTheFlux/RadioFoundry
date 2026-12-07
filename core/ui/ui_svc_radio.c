@@ -326,7 +326,9 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 	if (pane == sel) {
 		out->active = out->heard = v->state == RS_RX;
 		out->rssi_dbm = v->rssi_dbm;
-		out->dmr = v->ch.mode == RADIO_MODE_DMR;
+		// The main receiver goes to the other channel for a look (a DMR carrier the second receiver only senses): its
+		// channel and call are then the other pane's, not this one's
+		out->dmr = at == sel && v->ch.mode == RADIO_MODE_DMR;
 #if CONFIG_DMR
 		if (out->dmr) {
 			out->active = out->heard = v->state == RS_RX && v->dmr.state == RDMR_RX;

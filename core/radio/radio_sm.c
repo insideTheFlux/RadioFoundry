@@ -833,6 +833,20 @@ static bool rx2_call(const radio_sm_t *sm)
 }
 #endif
 
+#if CONFIG_DUAL_WATCH
+// The second receiver is on a channel it can only sense (a DMR channel on a receiver with no decoder): what it puts
+// out is DMR's raw sound, noise and the ID tones, never audio to play
+static bool rx2_sense_only(const radio_sm_t *sm)
+{
+	if (board.rx2 != NULL && sm->rx2_on) {
+		rx2_status_t st;
+		board.rx2->status(&st);
+		return st.sense;
+	}
+	return false;
+}
+#endif
+
 // Speaker and LEDs follow the state; only changes go to the board
 // FM: the board's speaker path follows the squelch (or the monitor). DMR voice goes out as PCM from the vocoder
 // (core/dmr/ambe routes the speaker itself), except with a modem that plays the voice itself (CAP_MODEM_VOICE): its
@@ -926,8 +940,9 @@ static void outputs(radio_sm_t *sm)
 #if CONFIG_DUAL_WATCH
 	// The second receiver has the speaker while the selected channel is quiet: that one's calls always win
 	if (board.rx2 != NULL) {
-		// A muted APRS carrier doesn't hold it, nor a broadcast station: that one plays only while the other is quiet
-		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted && !bcast));
+		// A muted APRS carrier doesn't hold it, nor a broadcast station: that one plays only while the other is quiet.
+		// A station and a DMR channel on the other side: its raw sound stays shut out (it would mix into the station)
+		int8_t on = (int8_t)(sm->rx2_on && !tx && !(green && !muted && !bcast) && !(bcast && rx2_sense_only(sm)));
 		if (sm->rx2_audio_out != on) {
 			sm->rx2_audio_out = on;
 			board.rx2->audio(on != 0);
