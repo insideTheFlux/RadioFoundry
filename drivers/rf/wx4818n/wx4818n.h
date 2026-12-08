@@ -50,13 +50,6 @@ typedef struct {
 #define WX4818N_REG_FREQ_LO	0x68	// Hz, low 16 bits
 #define WX4818N_REG_FREQ_HI	0x69	// Hz, high 16 bits
 
-// The audio input pin as the transmit source carries the microcontroller's synthesized audio (DTMF, APRS, keyed
-// tones) with the microphone muted by the board. A WX4818N selects it on 0x10 / 0x11 / 0x18 (no register page),
-// where the QA4818N class uses a page-1 0x17 source word.
-#define WX4818N_TX_AUDIO_SEL	0x0041u	// 0x10: transmit audio source select
-#define WX4818N_TX_AUDIO_R11	0x000Au	// 0x11
-#define WX4818N_TX_AUDIO_IN	0x2068u	// 0x18: transmit audio input routing
-
 // 0x56 values
 #define WX4818N_RUN_OFF		0u
 #define WX4818N_RUN_RX		1u	// a transceiver receiving
@@ -162,10 +155,6 @@ void wx4818n_compander(wx4818n_t *c, bool on, bool tx);
 // A beep from the tone generator at hz, in receive; hz 0 stops it and puts back the receive audio words of a digital
 // or analog channel (0x2A, 0x19, 0x18), which the beep changed
 void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital);
-// TEST: a receiver's AF output on the tone generator with the generator off (0x2A as wx4818n_beep sets it,
-// 0x16 left off), so the output is quiet while the receiver runs; false puts the receiver back (0x2A analog
-// or digital, as wx4818n_mode)
-void wx4818n_af_quiet(wx4818n_t *c, bool quiet, bool digital);
 // The sub-audio detector restarted (after its tone was lost)
 void wx4818n_tone_reset(wx4818n_t *c);
 // Output idx (0..15) on or off; written when it changes (each output's first write always)
@@ -207,9 +196,6 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz);
 // A transceiver keyed on t->synth_hz: band, path, mode, channel words, output stage, microphone, sub-audio, the drive
 // (FM: t->drive with the tone's calibrated level; DMR: 0, the baseband modulates, as the QA4818N class takes it)
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t);
-// The transmit drive word for hz: the calibration block by band when valid (WX4818N_CAL_VALID), else the fallback. A
-// board uses it to hold the deviation across a mid-transmission source change (wx4818n_tx_aux, wx4818n_tx_mic)
-uint16_t wx4818n_tx_drive_word(const wx4818n_board_t *b, uint32_t hz, uint16_t fallback);
 
 typedef struct {
 	bool carrier;		// 0x0E bit 14

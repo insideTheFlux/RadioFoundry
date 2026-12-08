@@ -206,23 +206,11 @@ void wx4818n_path(wx4818n_t *c, bool tx, bool digital)
 #define R19_ANALOG	0x0020u
 #define R19_DIGITAL	0x0004u
 
-// The transmit path on 0x19, over R19_BASE. Bit 0x20 (R19_ANALOG at receive, R19_TX_TONE here) selects the tone /
-// line-in path over the microphone / voice; bit 0x04 (R19_DIGITAL at receive, R19_TX_ACTIVE here) marks the
-// transmitter keyed. Voice transmit = base | active = 0x0385; tone / line-in transmit = base | active | tone = 0x03A5.
-// The receive mode (wx4818n_mode) uses the same two bits with their receive meanings, so the path is set after it.
-#define R19_TX_ACTIVE	0x0004u
-#define R19_TX_TONE	0x0020u
-
 void wx4818n_mode(wx4818n_t *c, bool digital)
 {
 	wr(c, 0x2A, (uint16_t)(0x1080u | (digital ? 0x0Cu : 0x01u)));
 	wr(c, 0x19, digital ? (uint16_t)((R19_BASE & ~R19_ANALOG) | R19_DIGITAL) :
 			      (uint16_t)((R19_BASE | R19_ANALOG) & ~R19_DIGITAL));
-}
-
-void wx4818n_tx_path(wx4818n_t *c, bool tone)
-{
-	wr(c, 0x19, (uint16_t)(R19_BASE | R19_TX_ACTIVE | (tone ? R19_TX_TONE : 0u)));
 }
 
 void wx4818n_squelch(wx4818n_t *c, uint16_t code)
@@ -376,28 +364,6 @@ void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level)
 	wr(c, WX4818N_REG_SUB_DATA, (uint16_t)(level | SUB_LEVEL));
 }
 
-void wx4818n_tx_aux(wx4818n_t *c, bool line, uint16_t drive)
-{
-	if (line) {
-		wr(c, 0x10, WX4818N_TX_AUDIO_SEL);
-		wr(c, 0x11, WX4818N_TX_AUDIO_R11);
-		wr(c, 0x18, WX4818N_TX_AUDIO_IN);
-	}
-	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
-	if (line) {
-		wx4818n_tx_path(c, true);	// 0x19: the tone / line-in path
-	}
-}
-
-void wx4818n_tx_mic(wx4818n_t *c, uint16_t drive)
-{
-	wr(c, 0x10, WX4818N_TX_AUDIO_SEL);
-	wr(c, 0x11, WX4818N_TX_AUDIO_R11);
-	wr(c, 0x18, WX4818N_TX_AUDIO_IN);
-	wr(c, WX4818N_REG_DRIVE, drive == 0 ? 0u : (uint16_t)(drive | 0x1000u));
-	wx4818n_tx_path(c, false);	// 0x19: back to the voice path
-}
-
 void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 {
 	if (digital) {
@@ -424,7 +390,7 @@ void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital)
 		wr(c, 0x3C, 0x00FC);
 		wr(c, 0x3F, 0x3232);
 		wr(c, 0x2A, 0x1085);
-		wr(c, 0x16, 0xC800);	// tone generator enable (stock writes 0xC800; was 0xB000, a guess)
+		wr(c, 0x16, 0xB000);
 		wr(c, 0x18, 0x2868);
 	} else {
 		wx4818n_mode(c, digital);
@@ -432,11 +398,6 @@ void wx4818n_beep(wx4818n_t *c, uint16_t hz, bool digital)
 		wr(c, 0x3F, 0x3232);
 		wr(c, 0x18, digital ? R18_RX_DIGITAL : R18_RX);
 	}
-}
-
-void wx4818n_af_quiet(wx4818n_t *c, bool quiet, bool digital)
-{
-	wr(c, 0x2A, quiet ? 0x1080u : (uint16_t)(0x1080u | (digital ? 0x0Cu : 0x01u)));	// TEST: 0 as the BK4819's AF select mute
 }
 
 void wx4818n_tone_reset(wx4818n_t *c)

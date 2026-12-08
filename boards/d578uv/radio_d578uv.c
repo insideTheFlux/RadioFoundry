@@ -322,9 +322,6 @@ static uint32_t tx_hz;
 static bool tx_wide;
 static uint16_t tx_r40;
 static uint8_t tx_level;
-#if D578UV_RF_WX
-static uint16_t tx_wx_drive;	// the WX4818N's band drive (0x31) from the calibration block, for mic_again/line_in after a tone
-#endif
 static bool tx_dcs;		// the FM transmission's tone is DCS: tx_tail() sends the turn-off
 typedef enum { AUX_NONE, AUX_TONE, AUX_LINE } aux_t;	// AUX_LINE: PB9's audio (DTMF, APRS) on the input pin, or an air session
 static aux_t aux;			// what replaces the microphone now
@@ -2614,11 +2611,6 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	tx_wide = wide;
 	tx_r40 = qa4818_drive_word(hz, wide, job.drive);
 	tx_level = superhet_tx_level(&job);
-#if D578UV_RF_WX
-	// The WX4818N's band drive on 0x31, from the chip's own calibration block when valid (job.drive, the QA4818N
-	// byte, as the fallback). Held here so mic_again and line_in keep the key-up deviation across a source change.
-	tx_wx_drive = wx4818n_tx_drive_word(&wx_board, hz, job.drive);
-#endif
 	tx_dcs = superhet_tone_dcs(job.tone);
 
 	transmitting = true;
@@ -2684,10 +2676,6 @@ static bool tx_tone(uint16_t hz)
 		}
 		return true;
 	}
-	// The keyed-tone generator (1750 Hz burst) is not written for a WX4818N yet: wx4818n_beep is the generator,
-	// but the stock's transmit-tone set-up (path, deviation, the mid-tone key) is inside a larger signalling
-	// state machine still to be reverse-engineered. A WX4818N radio has no 1750 burst until then (DTMF, APRS and
-	// the audio input pin do not use the generator and work; see line_in).
 	if (!A_QA_ONLY) {
 		return false;
 	}
@@ -2743,14 +2731,7 @@ static void line_in(void)
 			mic_again();
 		}
 		uint8_t level = cal_uhf[tx_hz > 200000000u ? BLK_DTMF_UHF : BLK_DTMF_VHF];
-#if D578UV_RF_WX
-		if (IS_WX(0)) {
-			wx4818n_tx_aux(&wx[0], true, tx_wx_drive);	// the WX4818N keeps the voice band drive on 0x31 (one word per band serves the mic and the input pin alike; the QA4818N DTMF byte does not apply)
-		} else
-#endif
-		{
-			qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
-		}
+		qa4818_tx_aux(&chip_if, true, qa4818_line_drive_word(tx_hz, tx_wide, level));
 		chip0_gpio(GPIO_MIC_MUTE, GPIO_MIC_MUTE);
 		aux = AUX_LINE;
 	}
@@ -2766,7 +2747,7 @@ bool d578uv_line_in(bool on)
 		}
 		return true;
 	}
-	if (!fm_keyed()) {
+	if (!fm_keyed() || !A_QA_ONLY) {
 		return false;
 	}
 	line_in();
@@ -2788,7 +2769,7 @@ static bool tx_dtmf(char digit)
 		return true;
 	}
 	uint16_t lo, hi;
-	if (!dtmf_pair(digit, &lo, &hi)) {
+	if (!A_QA_ONLY || !dtmf_pair(digit, &lo, &hi)) {
 		return false;
 	}
 	line_in();
