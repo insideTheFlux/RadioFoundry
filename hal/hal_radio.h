@@ -48,8 +48,10 @@ typedef struct {
 	// it (hrc_dmr_tx_end, stm32_hrc_dmr_tx_end). False: nothing done, the core calls tx_off(). NULL = always tx_off()
 	bool (*dmr_tx_end)(void);
 	// Optional (DMR): for a board whose tx() leaves the receiver deaf between bursts (RF chips held on the transmit
-	// frequency). true: a repeater wake-up burst has gone, receive on the last rx() settings for the answer; false: back
-	// to the transmit set-up of the last tx(), for the next burst. NULL: the modem switches between bursts by itself.
+	// frequency). true: a repeater wake-up burst has gone, or a key-up waits for the modem's slot_verified: receive on
+	// the last rx() settings; false: back to the transmit set-up of the last tx(), for the next burst. true while not
+	// keyed (just before tx(), through a repeater): that tx() only arms and the receiver stays on until false.
+	// NULL: the modem switches between bursts by itself.
 	// Called only where board.mk says BOARD_PACKET_MODEM := y (hal_traits.h)
 	void (*dmr_wake_listen)(bool listen);
 	void (*status)(radio_status_t *st);
@@ -113,6 +115,9 @@ typedef struct {
 	// rx_sleep also works on a DMR channel (a trunked system's power save, dmr-trunking.md 7.13): the modem keeps
 	// running, the receiver is off; waking tunes back and the core restarts the modem's receive
 	bool rx_sleep_dmr;
+	// The DMR keying takes the receiver: from tx() to tx_off() nothing is heard, between bursts too. The hotspot then
+	// keys for each transmission of the modem instead of staying armed between them
+	bool dmr_tx_deaf;
 	// Optional (CAP_AM_RX): tune and receive AM (the air band) instead of FM. Receive only: the core never calls tx()
 	// while AM is on. The board leaves AM at the next rx() or set_mode(). No sub-audio in AM (the core takes
 	// tone_ok as true). In AM status() reports noise on the squelch's scale (larger = weaker) from whichever of its

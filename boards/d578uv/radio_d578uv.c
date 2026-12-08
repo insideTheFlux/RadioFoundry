@@ -28,7 +28,7 @@
 // microphone meanwhile (inferred).
 //
 // Transmit on f: both side A chips off, chip 0 retuned to f with its TX constants and drive, then keyed; the PA level is
-// PA4's DAC from the factory calibration (NAND, 7), corrected by the wattmeter table (tx_drive_level). TX is refused
+// PA4's DAC from the factory calibration (NAND, 7), every level as the factory set it (tx_drive_level). TX is refused
 // without a valid calibration block and outside the bands.
 //
 // DMR transmit: tx() keys chip 0 once with the digital set and it stays keyed until tx_off(); only the PA follows
@@ -55,6 +55,7 @@
 #include "front_io.h"
 #include "pa_gate.h"
 #include "rf_plan.h"
+#include "radio/mic_gain.h"
 #include "radio/ref_trim.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -153,7 +154,6 @@
 #define BLK_AGC_B		9u
 #define BLK_DTMF_UHF		0x17u		// the 0x40 level for DTMF above 200 MHz (the UHF block's, as both below)
 #define BLK_DTMF_VHF		0x18u
-#define BLK_MIC			0x19u		// the analog microphone's level (the UHF block's, on both bands)
 #define BLK_DRIVE_220		0x17u		// the VHF block's 0x40 drive level for 200-300 MHz (BLK_DRIVE elsewhere)
 #define HZ_200			200000000u	// 200-300 MHz (the 1.25 m band): the VHF path with its own cells
 // Without calibration: the receive gain code (no default known, INF)
@@ -838,7 +838,7 @@ static uint8_t cal_byte(uint32_t off, bool *ok)
 	return b;
 }
 
-// The WX4818N's own calibration block (the maintainers' thread, #291): 0x30 bytes at CAL_WX in the calibration copy,
+// The WX4818N's own calibration block (from #291): 0x30 bytes at CAL_WX in the calibration copy,
 // 16-bit little-endian words (the chip's transmit drive by band, the tone levels), the byte at 0x2E 'U' when valid.
 // Kept as wx_tx_cal (wx4818n_board_t.tx_cal) and shown on the diagnostics line
 #define CAL_WX			0x680u
@@ -1018,8 +1018,7 @@ static uint8_t band_level(uint32_t hz, uint8_t level)
 static uint16_t tx_drive_level(uint32_t hz, uint8_t level)
 {
 	level = band_level(hz, level);
-	bool uhf = hz > UHF_FROM_HZ;
-	return pa_drive(uhf, level, tx_dac(hz, level), level <= 3u ? (uhf ? cal_uhf : cal_vhf)[BLK_PWR + level] : 0);
+	return pa_drive(level, tx_dac(hz, level));
 }
 
 static bool tx_drive(uint16_t drive)
@@ -1028,6 +1027,24 @@ static bool tx_drive(uint16_t drive)
 		return false;
 	}
 	drive_next = drive;
+	return true;
+}
+
+// The PA drive sweep (radio/pa_sweep.h): the top level's drive at the FM transmission's frequency, 0 when not
+// transmitting FM; the DAC moves at once and stays where the sweep leaves it until tx_off()
+static uint16_t fm_top;
+
+static uint16_t tx_drive_top(void)
+{
+	return fm_top;
+}
+
+static bool tx_drive_now(uint16_t drive)
+{
+	if (fm_top == 0u || drive > 0xFFFu) {
+		return false;
+	}
+	mcu_dac_write(0, drive);
 	return true;
 }
 
@@ -1343,7 +1360,7 @@ void d578uv_pa_counts_reset(void)
 #define WX_IF_A_HZ		49950000u
 #define WX_IF_B_REV3_HZ		49650000u	// chip 1's 0x51 read 3
 #define WX_IF_B_HZ		46350000u	// ... anything else
-// The analog microphone's level word (0x10), the default gain step's
+// The analog microphone's level word (0x10) at the default gain; the gain steps are 0x1F, 0x22, 0x25, 0x2C, 0x2F
 #define WX_MIC_WORD		0x25u
 
 #define WX_N(t)			(sizeof(t) / sizeof((t)[0]))
@@ -1580,8 +1597,8 @@ static void a_beep_cut(void)
 	qa4818_tone_gen(&chip_if, false);
 }
 
-// Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike (inferred: both compare
-// their RSSI with the same gain code). The noise: wx_noise.h
+// Status in the QA4818N's terms, so the squelch and the thresholds read both classes alike: each chip compares its
+// own RSSI word with the calibration's gain code (0x49 on a WX4818N). The noise: wx_noise.h
 static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 {
 #if D578UV_RF_WX
@@ -1589,7 +1606,7 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 		wx4818n_status_t w;
 		wx4818n_status(&wx[i], &w);
 		s->signal = w.carrier;
-		s->rssi = w.rssi > 0x1FFu ? 0x1FFu : w.rssi;
+		s->rssi = w.rssi;	// 10 bits: chip_rssi_dbm reads it on its own scale
 		bool fm = mode == RADIO_MODE_FM;
 #if CONFIG_DUAL_WATCH
 		if (i == 1u) {		// side B's chip, also when the main receiver takes it (src_b)
@@ -1606,6 +1623,19 @@ static void chip_status(uint8_t i, qa4818_t *qa, qa4818_status_t *s)
 	(void)i;
 #endif
 	qa4818_status(qa, s);
+}
+
+// A chip's RSSI word in dBm: the WX4818N's word is in quarter-dB steps, the QA4818N's in half-dB steps
+static int16_t chip_rssi_dbm(uint8_t i, uint16_t rssi)
+{
+#if D578UV_RF_WX
+	if (IS_WX(i)) {
+		return wx4818n_rssi_dbm(rssi);
+	}
+#else
+	(void)i;
+#endif
+	return qa4818_rssi_dbm(rssi);
 }
 
 // DMR's carrier on slot i. A WX4818N's RSSI has its own scale (an empty channel reads far over every QA4818N gain
@@ -1883,19 +1913,7 @@ static void b_status(rx2_status_t *st)
 			if (b_open != was) {
 				audio_route();
 			}
-#if CONFIG_BCAST_FM
-			// TEST: the broadcast receiver shares side B's level channel, so chip 1's idle noise would play under a
-			// station: its AF output stays quiet while the station plays and side B's squelch is shut
-			// In DMR chip 1's audio never goes to the speaker (the main receiver decodes a call): always quiet
-			bool quiet = IS_WX(1) && bc_audio && (b_dmr || !b_open);
-			if (quiet != b_af_quiet) {
-				uint32_t sv = bus_lock();
-				wx4818n_af_quiet(&wx[1], quiet, b_dmr);
-				bus_unlock(sv);
-				b_af_quiet = quiet;
-			}
-#endif
-			n.rssi_dbm = qa4818_rssi_dbm(s.rssi);
+			n.rssi_dbm = chip_rssi_dbm(1, s.rssi);
 			n.noise = noise;
 			n.active = b_dmr ? dmr_carrier(1, &s, b_dmr_threshold) : b_open;
 			n.sense = b_dmr;
@@ -2070,6 +2088,8 @@ static bool kt_init(void)
 }
 #endif
 
+static void chips_off(void);	// the AM set-up and the broadcast receiver's side A
+
 #if CONFIG_AM_RX
 // ---- Air band AM: chip 3 and the KTMicro receiver ----
 
@@ -2080,8 +2100,6 @@ static bool kt_init(void)
 #define AM_NOISE_LEVEL1		64
 #define BLK_AM_CARRIER		0x19u	// the VHF block's floor for the receiver's 0xEC reading
 #define BLK_AM_LEVEL		0x1Au	// its level-1 point for the 0xEA reading
-
-static void chips_off(void);
 
 // The AM set-up: side B's chips off, the receiver set up and tuned to the IF, chip 3 to the LO and on. Chips 0 and 2
 // are off too: the main receiver is the AM one. The LO below the signal, the radio's "AM Offset" menu default
@@ -2440,6 +2458,8 @@ static void rx_sleep(bool sleep)
 // The digital TX-on: chips off, chip 0 to hz with the digital set, keyed, band bits, 10 ms, then the
 // PA is the bursts'. Called before the modem's transmission starts (the core's order), held until tx_off()
 static uint16_t dmr_tx_dac;	// the DAC word of the last dmr_tx, for dmr_wake_listen to key again with
+static bool dmr_listen_first;	// dmr_wake_listen(true) before tx(): the next DMR tx() only arms
+static bool dmr_armed;		// that tx() armed: dmr_wake_listen(false) keys, tx_off() has nothing to undo
 
 static bool dmr_tx(uint32_t hz, uint16_t dac)
 {
@@ -2448,6 +2468,7 @@ static bool dmr_tx(uint32_t hz, uint16_t dac)
 		return false;
 	}
 	transmitting = true;
+	dmr_armed = false;
 	dmr_tx_dac = dac;
 	tx_hz = hz;	// the modem's set-up for this transmission reads it (d578uv_tx_hz)
 	mcu_pin_write(PIN_SPK_MUTE, true);	// the speaker is off while transmitting, as audio_route() keeps it
@@ -2472,14 +2493,24 @@ bool d578uv_air_keyed(void)
 }
 #endif
 
-// The FM microphone's gain code (qa4818_mic_code), taken at each FM key-up and after each tone. A WX4818N keeps its
-// default level: its steps aren't measured
-static volatile uint8_t fm_mic = QA4818_MIC_GAIN_DEFAULT;
+// Each Mic gain step's gain code (page 0 0x18) and page 1 0x17 level field, from voice at the microphone. The
+// calibration block's byte for that field put every code at the deviation limiter, so the steps did nothing. A low
+// field keeps the codes linear (their order isn't their level order); step 10 raises the field to reach the limiter
+static const uint8_t fm_mic_steps[MIC_GAIN_STEPS + 1][2] = {
+	{ 1, 0x08 }, { 1, 0x08 }, { 2, 0x08 }, { 4, 0x08 }, { 3, 0x08 }, { 8, 0x08 },
+	{ 9, 0x08 }, { 10, 0x08 }, { 11, 0x08 }, { 15, 0x08 }, { 15, 0x20 },
+};
+// The FM step, one byte so a change can't pair one row's code with another's field; its row is read at each FM key-up
+// and after each tone. A WX4818N keeps its default level: its steps aren't measured
+static volatile uint8_t fm_step = MIC_GAIN_UNITY;
 
-// hal_radio_t.mic_gain: the FM gain code here, the digital modes' codec gain in the baseband's set-up
+// hal_radio_t.mic_gain: the FM code and field here, the digital modes' codec gain in the baseband's set-up
 static void mic_gain(int8_t db)
 {
-	fm_mic = qa4818_mic_code(db);
+	int step = db / MIC_GAIN_STEP_DB + (int)MIC_GAIN_UNITY;
+
+	step = step < 0 ? 0 : step > (int)MIC_GAIN_STEPS ? (int)MIC_GAIN_STEPS : step;
+	fm_step = (uint8_t)step;
 #if CONFIG_DMR
 	d578uv_modem_mic_gain(db);
 #endif
@@ -2487,6 +2518,11 @@ static void mic_gain(int8_t db)
 
 static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 {
+#if CONFIG_DMR
+	bool listen_first = dmr_listen_first;	// for this tx() only, refused or not
+
+	dmr_listen_first = false;
+#endif
 	if (!board_in_band(hz, true)) {
 		return false;
 	}
@@ -2526,6 +2562,12 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	aux_write(AUX_TRIM_TX, trim_tx(hz / 10u, band_level(hz, power), cal_uhf[BLK_TRIM_TX], cal_vhf[BLK_TRIM_TX]));
 	if (mode == RADIO_MODE_DMR && !air) {
 #if CONFIG_DMR
+		if (listen_first) {	// still receiving: the first burst keys (dmr_wake_listen)
+			dmr_tx_dac = dac;
+			tx_hz = hz;
+			dmr_armed = true;
+			return true;
+		}
 		return dmr_tx(hz, dac);
 #else
 		return false;
@@ -2533,12 +2575,13 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	}
 	bool uhf = hz > UHF_FROM_HZ;
 	bool wide = bw == RADIO_BW_25K && !air;
+	const uint8_t *mic = fm_mic_steps[fm_step];
 	superhet_tx_t job = {
 		.hz = hz, .synth_hz = synth_hz(hz), .tone = t != NULL ? chip_tone(t->type) : SUPERHET_TONE_NONE,
 		.tone_value = t != NULL ? t->value : 0, .wide = wide,
 		.drive = uhf ? cal_uhf[BLK_DRIVE] : cal_vhf[hz >= HZ_200 ? BLK_DRIVE_220 : BLK_DRIVE],
 		.cal_ctcss = cal_uhf[BLK_TONE_CTCSS], .cal_dcs = cal_uhf[BLK_TONE_DCS],
-		.mic_gain = fm_mic, .mic_cal = cal_uhf[BLK_MIC],
+		.mic_gain = mic[0], .mic_cal = mic[1],
 	};
 	if (air) {	// chip 0 on the 4FSK entry, as dmr_tx sets it up
 		job.digital = true;
@@ -2572,6 +2615,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *t)
 	chip1_gpio(GPIO_B_RX_TAP, 0);
 	hal_delay_ms(10);
 	mcu_dac_write(0, dac);
+	fm_top = air ? 0u : tx_drive_level(hz, 3u);
 	// The PA enable toggled three times 2 ms apart, then held
 	for (int i = 0; i < 3; i++) {
 		mcu_pin_write(PIN_TX_ENABLE, true);
@@ -2592,7 +2636,9 @@ static void mic_again(void)
 	}
 #endif
 	if (A_QA_ONLY) {	// aux is never set on a WX4818N (A_QA_ONLY)
-		qa4818_tx_mic(&chip_if, tx_r40, tx_level, fm_mic, cal_uhf[BLK_MIC]);
+		const uint8_t *mic = fm_mic_steps[fm_step];
+
+		qa4818_tx_mic(&chip_if, tx_r40, tx_level, mic[0], mic[1]);
 	}
 	chip0_gpio(GPIO_MIC_MUTE, 0);
 	aux = AUX_NONE;
@@ -2741,8 +2787,15 @@ static void tx_off(void)
 	uint32_t fall_us = burst_fall_us;	// before the disarm: no edge counts after it
 #endif
 	drive_next = 0;		// the override is for one transmission
+	fm_top = 0;
 #if CONFIG_DMR
 	burst_disarm();
+	dmr_listen_first = false;
+	if (dmr_armed && !transmitting) {
+		dmr_armed = false;	// never keyed: the receiver is as rx() left it
+		return;
+	}
+	dmr_armed = false;
 #endif
 	pa_off();
 	if (aux != AUX_NONE) {
@@ -2773,6 +2826,13 @@ static void tx_off(void)
 // radio could not hear the repeater answer
 static void dmr_wake_listen(bool listen)
 {
+	if (listen && !transmitting && !dmr_armed) {
+		dmr_listen_first = true;	// before tx() (dmr_call_key_listening): that tx() only arms
+		return;
+	}
+	if (listen && !transmitting) {
+		return;	// armed, still receiving
+	}
 	if (listen) {
 		// A lone burst's modulation outlasts the burst line by 4.5 ms and PE6 by 5.8 ms (top of this file): off at the
 		// line's fall would cut the end of every wake-up CSBK
@@ -2892,7 +2952,7 @@ static void status(radio_status_t *st)
 	chip_status(src_b ? 1 : 0, src_b ? &chip_b : &chip_if, &s);
 	diag_rx = (uint32_t)s.rssi | (uint32_t)(s.noise & 0x7FFFu) << 16 | (s.signal ? 1u << 31 : 0u);
 	a_carrier(s.signal, s.rssi);
-	st->rssi_dbm = qa4818_rssi_dbm(s.rssi);
+	st->rssi_dbm = chip_rssi_dbm(src_b ? 1 : 0, s.rssi);
 	st->noise = qa4818_noise(s.noise);
 	st->carrier = mode == RADIO_MODE_DMR ? dmr_carrier(src_b ? 1 : 0, &s, dmr_threshold) :
 		s.signal && s.rssi >= rx_threshold;
@@ -3156,5 +3216,7 @@ const hal_radio_t d578uv_radio = {
 #endif
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
+	.tx_drive_top = tx_drive_top,
+	.tx_drive_now = tx_drive_now,
 	.mic_gain = mic_gain,
 };

@@ -53,11 +53,11 @@ neighbor on the same platform.
 | `maker`, `model` | string | The two parts of the name |
 | `also` | list of strings | The same radio sold under other names |
 | `kind` | `handheld` or `mobile` | |
-| `aprs_tocall` | one character, `1`-`9` or `A`-`Z` | The sixth character of the radio's APRS tocall `APRDF?` ([aprs.md](../spec/aprs.md) 4.2). Unique; `0` is the host tests'. Never change or reuse one: it is meant to name the radio's model in the device identifier list |
+| `aprs_tocall` | one character, `1`-`9` or `A`-`Z` | The sixth character of the radio's APRS tocall `APRDF?` ([aprs.md](../spec/aprs.md) 4.2). Unique, except that a `part_of` board has its radio's; `0` is the host tests'. Never change or reuse one: it is meant to name the radio's model in the device identifier list |
 | `part_of` | string, optional | Another board this one is a build of |
 | `debuglink_aliases` | list, optional | Names older firmware reported on the debug link |
 | `looks` | list of tables, optional | Other bodies the board ships in that look too different to share its picture: `{ id, name, also }`. Each is its own radio card on the site, drawn in `site/static/img/radios/src/<id>-<look id>.svg` (the site build refuses a missing drawing), and links to the board's page. `name` and every entry of `also` (the radios in that body) must be in the board's `also`; the board's own card lists the rest |
-| `variant_of` | string, optional | The board whose radio this board's image is one hardware variant of (its `runs.board` names this board). Only that board is listed on the site, in the README and in the manual's index. The web flasher reads what differs per board from the card (`variant_boards` in `radios.json`: id, flash entry, switches) and switches to it once the variant is picked or detected |
+| `variant_of` | string, optional | The board whose radio this board's image is one hardware variant of (its `runs.board` names this board). Only that board is listed on the site, in the README and in the manual's index. The web flasher reads what differs per board from the card (`variant_boards` in `radios.json`: id, flash entry, switches) and switches to it once the variant is picked or detected, or once a running radio reports one of this board's debug link names (Update, Detect Radio). The pick stays with the card (Back to the radio list and the same card again) and goes when another card is picked. A pick or detection at an install's Connect step that changes the board returns to the build step, so the image is built again. Those names are never the card's `debuglink_aliases` |
 | `iddb_small` | string, optional | Why the DMR ID database's room (area 1 and area 2 up to the flash map's `openfw_end`, [iddb-compact.md](../spec/iddb-compact.md) 2) is under half the data memory and under 16 MB. `check` refuses such a board without a reason, and a reason on a board whose room is large enough. Checked before a release: a radio isn't held to a database far smaller than its memory |
 
 ### [docs]
@@ -140,7 +140,7 @@ to the build directory and the image: `make BOARD=<id> BAND=vhf` writes `build/<
 | `family` | The flashing route, by protocol: `usb-dfu`, `serial-loader` or `serial-iap` |
 | `keep_codec` | True when an update leaves the codec in place |
 | `sectors` | Optional: a geometry of the platform other than its `default_sectors` |
-| `restore_end` | Optional: where a restored original firmware may end, when it is larger than an image and its modem boot slot (`flash_end`); defaults to `flash_end` |
+| `restore_end` | Optional: where a restored original firmware may end, when it is larger than `flash_end`; defaults to `flash_end` |
 | `stock_download` | Optional: where the stock firmware can be downloaded |
 | `stock_versions` | The stock versions the tools know |
 | `backup` | `{ stock, rfoundry, spi_size }`: what a backup reads from stock firmware and from RadioFoundry (`none` or `full`), and the SPI flash size |

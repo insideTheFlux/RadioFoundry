@@ -93,6 +93,7 @@ void wx4818n_attach(wx4818n_t *c, rfbus_t *bus, bool lo)
 	c->lo = lo;
 	c->gpio = 0;
 	c->gpio_written = 0;
+	c->rssi_last = 0;
 }
 
 uint16_t wx4818n_init(wx4818n_t *c, const wx4818n_init_t *t)
@@ -238,6 +239,8 @@ void wx4818n_squelch(wx4818n_t *c, uint16_t code)
 #define SUB_DCS_HI	0xA000u		// ... bits 22:12
 #define SUB_DCS_RATE	0x0B03u		// the DCS bit rate, then latched
 #define SUB_LEVEL	0xC000u		// TX level
+#define SUB_LEVEL_MASK	0x03FFu		// bits above 9 are ignored
+#define SUB_OCTAVE	0x0080u
 #define SUB_IDLE	0x0A0Fu
 #define SUB_MODE_NONE	0x3205u
 #define SUB_MODE_DCS	0x3294u		// transmitting DCS, normal polarity
@@ -279,6 +282,14 @@ void wx4818n_rx_on(wx4818n_t *c)
 	wr(c, 0x5F, 0x0768);
 	wr(c, 0x60, 0x0302);
 	wr(c, WX4818N_REG_OUT, 0);
+	wx4818n_run(c, WX4818N_RUN_RX);
+}
+
+void wx4818n_rx_on_direct(wx4818n_t *c, uint32_t hz)
+{
+	wr(c, 0x58, 0xF1F0);
+	wr(c, 0x5F, hz < WX4818N_VCO_SPLIT_HZ ? 0x0468u : 0x0569u);
+	wr(c, 0x60, 0x0309);
 	wx4818n_run(c, WX4818N_RUN_RX);
 }
 
@@ -343,16 +354,20 @@ void wx4818n_tx_on(wx4818n_t *c, uint32_t hz, bool digital)
 	}
 }
 
-// The transmit drive word for a frequency: the chip's own calibration block by band when it is valid (the QA4818N's
-// calibration bytes are too small for this chip), otherwise the caller's fallback. A board uses it to keep the
-// deviation the same across a mid-transmission source change (a DTMF digit, an APRS or line-in burst) as the key-up
-// drive, since the chip's block holds one drive per band for the microphone and the audio input pin alike.
-uint16_t wx4818n_tx_drive_word(const wx4818n_board_t *b, uint32_t hz, uint16_t fallback)
+uint16_t wx4818n_sub_level(uint16_t level, bool wide)
 {
-	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
-		return hz > 300000000u ? b->tx_cal[0] : hz < 200000000u ? b->tx_cal[1] : b->tx_cal[2];
+	level &= SUB_LEVEL_MASK;
+	if (wide && level != 0u) {
+		level = (uint16_t)(level + SUB_OCTAVE > SUB_LEVEL_MASK ? SUB_LEVEL_MASK : level + SUB_OCTAVE);
 	}
-	return fallback;
+	return level;
+}
+
+void wx4818n_tx_words(const uint16_t cal[], uint32_t hz, bool dcs, bool wide, uint16_t *drive,
+		      uint16_t *level)
+{
+	*drive = cal[hz > 300000000u ? WX4818N_CAL_DRIVE_UHF : hz < 200000000u ? WX4818N_CAL_DRIVE_VHF : WX4818N_CAL_DRIVE_220];
+	*level = wx4818n_sub_level(cal[dcs ? WX4818N_CAL_DCS : WX4818N_CAL_CTCSS], wide);
 }
 
 void wx4818n_tx_drive(wx4818n_t *c, uint16_t drive, uint16_t level)
@@ -389,9 +404,10 @@ void wx4818n_mic(wx4818n_t *c, bool digital, uint16_t word)
 		wr(c, WX4818N_REG_MIC, 0xA3E0);
 		wr(c, 0x11, 0x0423);
 	} else {
+		// 0x11 and 0x18 take their transmit words: the receive words (0x041A, 0x006E) muffle and quiet the voice
 		wr(c, WX4818N_REG_MIC, (uint16_t)(0xA380u | word));
-		wr(c, 0x11, 0x041A);
-		wr(c, 0x18, 0x006E);
+		wr(c, 0x11, 0x0000);
+		wr(c, 0x18, 0x0068);
 	}
 }
 
@@ -454,7 +470,20 @@ void wx4818n_status(wx4818n_t *c, wx4818n_status_t *st)
 	st->flags = rfbus_read(c->bus, WX4818N_REG_STATUS);
 	st->carrier = (st->flags & WX4818N_CARRIER) != 0;
 	st->noise = (uint8_t)(rfbus_read(c->bus, WX4818N_REG_NOISE) >> 8);
-	st->rssi = (uint16_t)(rfbus_read(c->bus, WX4818N_REG_RSSI) & WX4818N_RSSI_MASK);
+	// The RSSI word reads 0 while the receiver restarts after a retune (-163 dBm): the last reading stands meanwhile
+	uint16_t rssi = (uint16_t)(rfbus_read(c->bus, WX4818N_REG_RSSI) & WX4818N_RSSI_MASK);
+	if (rssi != 0) {
+		c->rssi_last = rssi;
+	}
+	st->rssi = c->rssi_last;
+}
+
+// Quarter-dB steps: the word at 0 dBm (measured: 0.5 dB from -115 to -50 dBm at 145.75 MHz)
+#define RSSI_ZERO	652
+
+int16_t wx4818n_rssi_dbm(uint16_t rssi)
+{
+	return (int16_t)(((int16_t)(rssi & WX4818N_RSSI_MASK) - RSSI_ZERO) / 4);
 }
 
 bool wx4818n_tone_heard(wx4818n_tone_t type, uint16_t flags)
@@ -469,6 +498,23 @@ bool wx4818n_tone_heard(wx4818n_tone_t type, uint16_t flags)
 	default:
 		return true;
 	}
+}
+
+#define R30_AUDIO_OUT	0x0060u
+
+void wx4818n_audio_out(wx4818n_t *c, bool on)
+{
+	uint16_t v = rfbus_read(c->bus, WX4818N_REG_ENABLE);
+	uint16_t w = on ? (uint16_t)(v | R30_AUDIO_OUT) : (uint16_t)(v & ~R30_AUDIO_OUT);
+	if (w != v) {
+		wr(c, WX4818N_REG_ENABLE, w);
+	}
+}
+
+void wx4818n_enables(wx4818n_t *c, uint16_t w)
+{
+	uint16_t v = rfbus_read(c->bus, WX4818N_REG_ENABLE);
+	wr(c, WX4818N_REG_ENABLE, (uint16_t)((w & ~R30_AUDIO_OUT) | (v & R30_AUDIO_OUT)));
 }
 
 uint16_t wx4818n_reg(wx4818n_t *c, uint8_t reg, uint16_t val, bool write)
@@ -521,10 +567,10 @@ void wx4818n_lo_run(wx4818n_t *c, uint32_t hz)
 
 void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t *t)
 {
-	uint16_t drive = wx4818n_tx_drive_word(b, t->hz, t->drive);
-	uint16_t level = superhet_tx_level(t);
+	uint16_t drive = t->drive;
+	uint16_t level = wx4818n_sub_level(superhet_tx_level(t), t->wide);
 	if (b->tx_cal != NULL && b->tx_cal[WX4818N_CAL_VALID] != 0) {
-		level = superhet_tone_dcs(t->tone) ? b->tx_cal[4] : b->tx_cal[3];
+		wx4818n_tx_words(b->tx_cal, t->hz, superhet_tone_dcs(t->tone), t->wide, &drive, &level);
 	}
 	wx4818n_tune(c, t->synth_hz);
 	channel(c, b, true, t->digital, t->wide);
@@ -536,13 +582,6 @@ void wx4818n_tx_run(wx4818n_t *c, const wx4818n_board_t *b, const superhet_tx_t 
 	} else {
 		wx4818n_compander(c, false, true);
 		wx4818n_tx_drive(c, drive, level);
-		// Analog voice modulates through the transmit audio source select and the voice path, as the stock
-		// does: it overrides the microphone words written above (0x10, 0x18) with the source (0x10 = 0x41,
-		// 0x11 = 0x0A, 0x18 = 0x2068) and sets the 0x19 voice path. The microphone and the audio input pin
-		// share this source; the board picks between them with the microphone-mute line. The deviation is the
-		// 0x31 drive (the chip's own calibration word when the block is valid, as wx4818n_tx_drive took it
-		// above), not a 0x10 microphone gain.
-		wx4818n_tx_mic(c, drive);
 	}
 	wx4818n_tx_on(c, t->synth_hz, t->digital);
 }

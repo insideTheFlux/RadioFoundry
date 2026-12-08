@@ -5,6 +5,7 @@
 // roaming)
 #include "config.h"
 #include "board.h"
+#include "crash/crash.h"
 #include "debuglink/debuglink.h"
 #include "debuglink/debuglink_proto.h"
 #include "radio/beep.h"
@@ -52,6 +53,9 @@ void debuglink_view_audio(dl_text_t *t)
 	beep_get_stats(&b);
 	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.tone=%u\nbeep.last=%u\n", (unsigned)b.shared, (unsigned)b.leads,
 		beep_tone_route(), (unsigned)b.last);
+	if (beep_tone_route()) {
+		dl_text(t, "beep.lead_ms=%u\n", (unsigned)beep_tone_lead_ms());
+	}
 	if (beep_has_hang()) {
 		dl_text(t, "beep.warm=%u\nbeep.warms=%u\n", beep_warm_on(), (unsigned)b.warms);
 	}
@@ -98,8 +102,8 @@ void debuglink_keyrun_service(void)
 		keyrun_restart = false;
 		keyrun_reattach = false;
 		hal_delay_ms(KEYRUN_RESTART_DELAY_MS);	// the reply on its way
-		if (board.system != NULL && board.system->reboot != NULL && radio_get_state() != RS_TX) {
-			(void)board.system->reboot(HAL_REBOOT_NORMAL);
+		if (radio_get_state() != RS_TX) {
+			(void)crash_reboot(board.system, HAL_REBOOT_NORMAL, CRASH_WHY_KEYRUN);
 		}
 	}
 	if (keyrun_reattach) {

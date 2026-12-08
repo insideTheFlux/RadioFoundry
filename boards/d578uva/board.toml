@@ -14,8 +14,8 @@ variant_of = "d578uv"
 kind = "mobile"
 part_of = "d578uv"
 order = 9
-# the sixth character of the APRS tocall, APRDFA (docs/spec/aprs.md 4.2): one per radio, never reused
-aprs_tocall = "A"
+# the sixth character of the APRS tocall, APRDF5 (docs/spec/aprs.md 4.2): the radio's (part_of)
+aprs_tocall = "5"
 
 [hardware]
 cpu = "AT32F435"
@@ -73,7 +73,7 @@ release = "testing"
 [flash]
 family = "anytone-update"
 keep_codec = false
-# The original firmware is larger than an image and its modem boot slot (1 MB): a V2.08 image is 1,040,008 bytes from
+# The original firmware is larger than flash_end (1 MB): a V2.08 image is 1,040,008 bytes from
 # 0x08006000. A restore is checked against the part's flash, 4032 KB on a PLUS (the stub's HELLO, stub-at32f43x.md)
 restore_end = 0x083F0000
 stock_versions = ["2.08", "2.09", "PRO 1.21"]
