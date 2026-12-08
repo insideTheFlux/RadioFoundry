@@ -93,17 +93,29 @@
 #define RADIO_RSSI_HOLD_MS	120
 #define RADIO_RSSI_HOLD_POLLS	((RADIO_RSSI_HOLD_MS + RADIO_POLL_MS - 1) / RADIO_POLL_MS)
 
-// Scan defaults and per-stop timing (docs/spec/radio-features.md 2)
+// Scan defaults and per-stop timing (docs/spec/radio-features.md 2). Overridable board defines: a board whose receiver
+// was measured on the bench overrides them in its board.mk (MCU_DEFS); these are the defaults for one that wasn't
+#ifndef RADIO_SCAN_DWELL_MS
 #define RADIO_SCAN_DWELL_MS	150	// listen per channel (from the retune) with nothing heard
+#endif
+// Dual watch on one receiver: a stop, a look at the other channel and the time back between looks. Main's 150 ms, or
+// the board's dwell if longer: a board's measured dwell is for scan stops, and a shorter one wasn't checked here
+#define RADIO_DUAL_DWELL_MS	(RADIO_SCAN_DWELL_MS > 150 ? RADIO_SCAN_DWELL_MS : 150)
+#ifndef RADIO_SCAN_FM_PROBE_MS
 #define RADIO_SCAN_FM_PROBE_MS	350	// FM: a carrier without the RX tone yet (CTCSS detection takes 100-250 ms)
+#endif
+#ifndef RADIO_SCAN_DMR_PROBE_MS
 #define RADIO_SCAN_DMR_PROBE_MS	700	// DMR: a carrier, waiting for bursts with the channel's color code (they come
 					// within a superframe of the modem's lock)
+#endif
 #define RADIO_SCAN_DMR_SYNC_MS	1500	// DMR: such bursts heard, waiting for the call to play (a late entry takes its
 					// LC from the second complete superframe at worst: about 1.1 s from the retune)
 #define RADIO_SCAN_DMR_CARRIER_MS 150	// DMR: a carrier this recent still counts (direct mode: 30 ms on air in 60)
 #define RADIO_SCAN_DMR_SYNC_AGE_MS 400	// DMR: bursts this recent are sync (a superframe and a slot)
+#ifndef RADIO_SCAN_AIR_PROBE_MS
 #define RADIO_SCAN_AIR_PROBE_MS	700	// P25, NXDN: a carrier, waiting for a call of the channel's NAC or RAN (the engine
 					// starts at the retune; a P25 voice frame and its NID come every 180 ms)
+#endif
 #define RADIO_SCAN_AIR_SYNC_MS	1500	// P25, NXDN: such a call heard, waiting for the field its squelch needs (a P25
 					// late entry's link control comes every 360 ms, an NXDN VCALL in each SACCH superframe)
 // Dual watch with a second receiver (board.rx2): how often its settings go again (the link drops repeats), how long
@@ -201,6 +213,7 @@ typedef enum {
 	RREQ_AIR_BENCH,		// the air interface bench (CONFIG_AIR_RAW): arg 1 take the modem, 0 give it back
 	RREQ_AIR_TX,		// ... arg 1 key (arg2: the longest time in ms), 0 unkey
 	RREQ_NXDN_SET,		// radio_task.c: the pending NXDN settings were copied (radio_nxdn_set_settings); applied here
+	RREQ_SPLIT,		// arg: RADIO_SPLIT_*
 #if CONFIG_RADIO_DETOUR
 	RREQ_DETOUR,		// a detour: arg RADIO_DETOUR_MARK (arg2: backstop ms) or _RETURN
 #endif
@@ -262,6 +275,7 @@ typedef struct {
 	uint8_t power, squelch, temp_ts;
 	uint8_t bw, mode, color_code, timeslot;
 	subtone_t rx_tone, tx_tone;
+	uint8_t split;			// talkaround or reverse
 	bool manual, manual_private, hear_all_latch;	// DMR: a talk target for now, hear all latched
 	uint8_t manual_ts;
 	uint32_t manual_id;
@@ -319,6 +333,8 @@ typedef struct {
 	uint8_t base_ts;
 	uint8_t base_mode;
 	uint8_t temp_ts;		// a timeslot chosen for now (RREQ_DMR_TS), 0 = none
+	uint32_t base_rx_hz;		// the channel's own frequencies: talkaround and reverse (view.split) start from them
+	uint32_t base_tx_hz;
 	uint8_t ts_pending;		// RREQ_DMR_TS that came during a transmission without PTT: applied at its end
 	uint8_t board_mode;		// radio_mode_t the board was last put in
 	uint8_t vol_step;		// the volume step of a radio without a knob
