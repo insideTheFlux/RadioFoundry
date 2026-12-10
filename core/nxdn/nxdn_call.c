@@ -5,6 +5,10 @@
 // TS 1-B's (Basic Operation) where the text says so, else TS 1-A's.
 
 #include "nxdn.h"
+#include "config.h"
+#if CONFIG_NXDN_SCRAMBLER
+#include "nxdn_scramble.h"
+#endif
 
 #include <string.h>
 
@@ -24,6 +28,8 @@ static void bit_put(uint8_t *p, uint16_t i, uint8_t b)
 static void call_start(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, bool late)
 {
 	memset(&c->call, 0, sizeof c->call);
+	c->sf_vcall_seen = false;
+	c->ran_next = 0;
 	c->call.late = late;
 	c->call.ran = f->sacch_errs >= 0 ? NXDN_SR_RAN(f->sacch[0]) : c->rx.ran;
 	c->call.rssi_dbm = f->rssi_dbm;
@@ -46,16 +52,19 @@ static void call_end(nxdn_call_rx_t *c)
 
 // Voice that can be played: the call's VCALL is in (a late entry waits for a whole superframe of SACCH, TS 1-B
 // 4.1.6), clear (TS 1-B 4.1.7: encrypted voice is noise without the key) and half rate (the vocoder's)
-static bool playable(const nxdn_call_t *call)
+static bool playable(const nxdn_call_rx_t *c)
 {
+	const nxdn_call_t *call = &c->call;
 	uint8_t mode = call->vcall.voice_opt & 7;
 
-	return call->have_vcall && call->vcall.cipher == NXDN_CIPHER_NONE && !call->iv &&
+	return call->have_vcall && (call->vcall.cipher == NXDN_CIPHER_NONE ||
+	       (CONFIG_NXDN_SCRAMBLER && call->vcall.cipher == NXDN_CIPHER_SCRAMBLE && c->scramble_key)) && !call->iv &&
 	       (mode == NXDN_VOICE_4800_EHR || mode == NXDN_VOICE_9600_EHR);
 }
 
-// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe)
-static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *msg, bool head)
+// A layer 3 message from a FACCH1 or a superframe's SACCH. head: from a call's first frame (non-superframe); weak:
+// the superframe's SACCH message (sf_vcall)
+static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *msg, bool head, bool weak)
 {
 	nxdn_vcall_t v;
 
@@ -63,6 +72,14 @@ static void on_msg(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f, const uint8_t *m
 	case NXDN_MSG_VCALL:
 		if (!nxdn_vcall_parse(msg, &v))
 			return;
+		if (weak && c->active && c->call.have_vcall) {
+			bool confirmed = c->sf_vcall_seen && !memcmp(&v, &c->sf_vcall, sizeof v);
+			bool same = !memcmp(&v, &c->call.vcall, sizeof v);
+			c->sf_vcall = v;
+			c->sf_vcall_seen = !same && !confirmed;
+			if (!same && !confirmed)
+				return;
+		}
 		// A header after voice: a new call whose start the old one's release was lost before
 		if (c->active && head && c->call.have_vcall && memcmp(&v, &c->call.vcall, sizeof v))
 			call_end(c);
@@ -110,7 +127,7 @@ static void sf_part(nxdn_call_rx_t *c, const nxdn_rx_frame_t *f)
 	c->sf_next = (int8_t)(part + 1);
 	if (part == 3 && c->sf_parts == 0x0F) {
 		c->sf_next = -1;
-		on_msg(c, f, c->sf, false);
+		on_msg(c, f, c->sf, false, true);
 	}
 }
 
@@ -133,6 +150,20 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		c->sf_next = -1;
 	} else {
 		c->stats.fec_bits += (uint32_t)f->sacch_errs;
+		uint8_t ran = NXDN_SR_RAN(f->sacch[0]);
+
+		if (!c->active || c->call.ran == ran) {
+			c->ran_next = 0;
+		} else if (c->ran_next != ran + 1u) {
+			// One SACCH that passes its 6-bit CRC can still be wrong: a RAN change waits for the next to confirm it
+			c->ran_next = (uint8_t)(ran + 1u);
+		} else {
+			// A call started on a header whose SACCH was lost has no RAN yet: every SACCH carries it
+			c->ran_next = 0;
+			c->call.ran = ran;
+			if (c->sink->update)
+				c->sink->update(&c->call, c->ctx);
+		}
 		if (sf) {
 			// A late entry: the call is there, its fields come with the superframe's last SACCH
 			if (!c->active)
@@ -158,7 +189,7 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 		}
 		c->stats.fec_bits += (uint32_t)errs;
 		// (both halves are read: an encrypted call's header carries its VCALL_IV in the second, TS 1-B 4.1.5)
-		on_msg(c, f, msg, !sf);
+		on_msg(c, f, msg, !sf, false);
 	}
 	// Voice in the halves not taken
 	for (uint8_t n = 0; n < NXDN_VOICE_FRAMES; n++) {
@@ -166,11 +197,18 @@ static void on_frame(const nxdn_rx_frame_t *f, void *ctx)
 
 		if (opt == NXDN_STEAL_BOTH || (opt == NXDN_STEAL_FIRST && n < 2) || (opt == NXDN_STEAL_SECOND && n >= 2))
 			continue;
-		if (!c->active || !playable(&c->call)) {
+		if (!c->active || !playable(c)) {
 			c->stats.voice_held++;
 			continue;
 		}
 		nxdn_vch_get(f->hard, n, ehr);
+#if CONFIG_NXDN_SCRAMBLER
+		if (c->call.vcall.cipher == NXDN_CIPHER_SCRAMBLE &&
+		    (!sf || f->sacch_errs < 0 || !nxdn_scramble_vch(c->scramble_key, NXDN_SR_PART(f->sacch[0]), n, ehr))) {
+			c->stats.voice_held++;
+			continue;
+		}
+#endif
 		c->stats.voice++;
 		if (c->sink->voice)
 			c->sink->voice(ehr, c->ctx);
@@ -310,13 +348,23 @@ bool nxdn_call_tx_wants_voice(const nxdn_call_tx_t *t)
 	return t->state == TX_SF && !facch_frame(t) && t->nvoice < NXDN_VOICE_FRAMES;
 }
 
-void nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES])
+bool nxdn_call_tx_voice(nxdn_call_tx_t *t, const uint8_t ehr[NXDN_EHR_BYTES])
 {
 	if (!nxdn_call_tx_wants_voice(t))
-		return;
+		return false;
+#if CONFIG_NXDN_SCRAMBLER
+	if (t->scramble_key) {
+		uint8_t scrambled[NXDN_EHR_BYTES];
+		memcpy(scrambled, ehr, sizeof scrambled);
+		if (!nxdn_scramble_vch(t->scramble_key, t->sf_frame, t->nvoice, scrambled))
+			return false;
+		nxdn_vch_put(t->frame, t->nvoice, scrambled);
+	} else
+#endif
 	nxdn_vch_put(t->frame, t->nvoice, ehr);
 	t->nvoice++;
 	t->ready = NXDN_VCH_SYM(t->nvoice);
+	return true;
 }
 
 void nxdn_call_tx_end(nxdn_call_tx_t *t, const uint8_t silence[NXDN_EHR_BYTES])
@@ -327,8 +375,8 @@ void nxdn_call_tx_end(nxdn_call_tx_t *t, const uint8_t silence[NXDN_EHR_BYTES])
 		tx_frame(t, TX_END);
 		return;
 	}
-	while (nxdn_call_tx_wants_voice(t))
-		nxdn_call_tx_voice(t, silence);
+	while (nxdn_call_tx_voice(t, silence))
+		;
 }
 
 bool nxdn_call_tx_done(const nxdn_call_tx_t *t)

@@ -15,7 +15,8 @@
 #                   board leaves it out (n/a, not written, off), the feature follows it instead of being required
 #   hardware        what the switch needs that some radios physically lack. tools/boards.py check fails on a board
 #                   that neither builds the switch by default nor lists it with the reason in BOARD_UNSUPPORTED or
-#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed): never
+#                   BOARD_NOT_WRITTEN (or, while the fact isn't known, in board.toml [hardware] unconfirmed; or, when
+#                   it is written but doesn't fit beside the radio's other features, in MAXIMAL_SKIP): never
 #                   "off by default"
 #   spec            the doc that defines the feature
 #   source          paths whose change makes a recorded result stale (default: the files and directories the
@@ -93,6 +94,15 @@ spec = "docs/spec/nxdn.md"
 source = ["core/nxdn", "core/air", "core/fec", "core/radio/radio_nxdn.c", "core/radio/radio_nxdn.h",
           "core/radio/radio_air.h", "core/debuglink/debuglink_view_nxdn.c"]
 
+[feature.nxdn_scrambler]
+switch = "NXDN_SCRAMBLER"
+spec = "docs/spec/nxdn.md"
+source = ["core/nxdn/nxdn_scramble.c", "core/nxdn/nxdn_call.c", "core/nxdn/nxdn_engine.c"]
+
+[feature.mbe2400]
+spec = "docs/spec/mbe-2400.md"
+source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]
+
 [feature.dmr_voice]
 switch = "DMR"
 spec = "docs/spec/dmr-voice.md"
@@ -101,6 +111,11 @@ source = ["core/dmr/call", "core/dmr/ambe", "core/dmr/fec", "drivers/modem", "ha
 [feature.dmr_privacy]
 switch = "DMR_PRIVACY"
 spec = "docs/spec/dmr-voice.md"
+
+[feature.dmr_aes]
+switch = "DMR_AES"
+spec = "docs/spec/dmr-voice.md"
+manual = "A receiver of another make with the same AES-256 key and key ID plays our over from key-up and when it joins after key-up, simplex and through a repeater (the missing-key refusal is test_dmr_aes.py)"
 
 [feature.dmr_data_privacy]
 requires = "DMR_PRIVACY"
@@ -184,6 +199,9 @@ spec = "docs/spec/ui.md"
 switch = "VOLUME_BAR"
 spec = "docs/spec/radio-features.md"
 
+[feature.talkaround]
+spec = "docs/spec/radio-features.md"
+
 [feature.volume_lock]
 spec = "docs/spec/radio-features.md"
 
@@ -213,6 +231,12 @@ switch = "VIBRATE"
 hardware = "a vibration motor"
 spec = "docs/spec/radio-features.md"
 
+[feature.bt_ptt]
+switch = "BT_PTT"
+hardware = "a Bluetooth module on a UART"
+spec = "docs/spec/radio-features.md"
+source = ["drivers/input/bt_at", "hal/hal_input.h"]
+
 [feature.clock]
 switch = "CLOCK"
 hardware = "a GPS receiver"
@@ -224,6 +248,21 @@ switch = "GPS"
 hardware = "a GPS receiver"
 spec = "docs/spec/position.md"
 source = ["hal/hal_gps.h", "drivers/gps", "platform/stm32f4/gps_uart", "platform/hrc7000/gps_hrc.c"]
+
+[feature.satellite_tle]
+switch = "SATELLITE_TLE"
+spec = "docs/spec/satellite.md"
+source = ["core/debuglink/debuglink_satellite.c", "core/debuglink/debuglink_view.c", "core/radio/radio_task.c",
+          "core/satellite", "core/ui/ui_satellite.c", "core/position/position.c",
+          "hal/hal_flash.h", "boards/db25d/nand_db25d.c", "boards/gd88/flash_gd88.c", "boards/dm32/board.c",
+          "boards/dm1801pro/board.c", "boards/md380/flash_md380.c",
+          "boards/md9600/store_md9600.c", "boards/uv380_family/flash_uvf.c"]
+
+# The status strip's GPS icon: none, off, searching, a fix (ui.md 3); part of GPS, no switch of its own
+[feature.gps_icon]
+requires = "GPS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/ui_screens.c", "core/ui/ui_app.c"]
 
 # The position service: built for GPS, APRS, DMR_LRRP or DMR_GPS, so it has no switch of its own
 [feature.position]
@@ -290,6 +329,10 @@ switch = "APRS_RX"
 hardware = "FM receive audio sampled by the processor (the AFSK input path)"
 spec = "docs/spec/aprs.md"
 
+[feature.aprs_mute]
+requires = "APRS_RX"
+spec = "docs/spec/aprs.md"
+
 [feature.aprs_igate]
 switch = "APRS_IGATE"
 spec = "docs/spec/aprs.md"
@@ -335,6 +378,10 @@ spec = "docs/spec/debuglink.md"
 switch = "TASK_STACKS"
 spec = "docs/spec/debuglink.md"
 
+[feature.debug_mem]
+switch = "DEBUG_MEM"
+spec = "docs/spec/debuglink.md"
+
 [feature.cps_openfw]
 switch = "CPS_OPENFW"
 spec = "docs/spec/cps-protocol.md"
@@ -362,6 +409,10 @@ spec = "docs/spec/crash-log.md"
 [feature.watchdog]
 switch = "WATCHDOG"
 spec = "docs/spec/watchdog.md"
+
+[feature.support_info]
+switch = "SUPPORT_INFO"
+spec = "docs/spec/support-info.md"
 
 [feature.fault_trace]
 switch = "FAULT_TRACE"
@@ -472,6 +523,10 @@ source = ["core/ui/ui_app.c"]
 spec = "docs/spec/ui.md"
 source = ["drivers/input/quadrature"]
 
+[feature.hand_mic]
+spec = "docs/spec/debuglink.md"
+source = ["drivers/input/anytone_mic", "drivers/input/serialmic", "hal/hal_input.h"]
+
 [feature.ui_settings]
 switch = "UI_SETTINGS"
 spec = "docs/spec/ui.md"
@@ -516,6 +571,11 @@ spec = "docs/spec/ui.md"
 [feature.lang_zh]
 switch = "LANG_ZH"
 spec = "docs/spec/ui.md"
+
+[feature.cjk_glyphs]
+switch = "CJK_GLYPHS"
+spec = "docs/spec/ui.md"
+source = ["core/ui/cjk_font.c", "core/ui/cjk_font_data.c"]
 
 [feature.lang_default_es]
 switch = "LANG_DEFAULT_ES"
@@ -562,6 +622,12 @@ source = ["tools/rfoundry/rfoundry"]
 switch = "AIR_RAW"
 spec = "docs/spec/debuglink.md"
 source = ["core/debuglink/debuglink_air.c", "core/debuglink/debuglink_air.h"]
+
+[feature.debuglink_dmrip]
+switch = "DEBUGLINK_DMRIP"
+spec = "docs/spec/debuglink.md"
+source = ["core/debuglink/debuglink_dmrip.c", "core/debuglink/dl_dmrip.c", "core/debuglink/dl_dmrip.h",
+          "tools/rfoundry/rfoundry/dmrip.py"]
 
 [feature.audio_probe]
 switch = "AUDIO_PROBE"

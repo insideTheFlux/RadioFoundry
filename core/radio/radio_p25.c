@@ -6,12 +6,16 @@
 #include <stddef.h>
 #include <string.h>
 #include "board.h"
+#include "radio/voice_gain.h"
 #include "radio/radio_p25.h"
 #include "p25/p25_codeplug.h"
 #include "codeplug/codeplug_modes.h"
 #include "radio/radio_bands.h"
 #if CONFIG_IMBE
 #include "p25/p25Voice.h"
+#endif
+#if CONFIG_NXDN && !defined(HAL_VOCODER_LEND_BYTES)
+#include "nxdn/nxdn_engine.h"
 #endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
@@ -38,6 +42,9 @@ typedef struct {
 	// PTT and the end of our transmission, for the follower at the radio task's next turn inside it
 	bool ptt, talk_end;
 	uint8_t ptt_seq, ptt_done;
+	bool nogo_kept;			// this system's control channels are in nogo_hz
+	uint8_t tdma_seen;		// the follower's TDMA refusal count (low byte) last seen
+	uint16_t t_tdma;		// ... when it last moved: hal_millis() in 64 ms steps
 } p25_trunk_t;
 _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
 _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
@@ -59,13 +66,23 @@ typedef struct {
 #elif CONFIG_IMBE
 	p25_voice_mem_t voice;
 #endif
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	int16_t pcm[HAL_DMR_PCM_WORDS];	// the DMR modem's PCM stream's block (modem_pcm)
+#endif
 } p25_mem_t;
 
 #ifdef HAL_VOCODER_LEND_BYTES
 // The platform's DMR vocoder lends its memory while P25 runs (hal_vocoder_t.lend): no copy here
 _Static_assert(sizeof(p25_mem_t) <= HAL_VOCODER_LEND_BYTES, "P25 does not fit the memory the vocoder lends");
 #else
-static p25_mem_t own_mem;
+// NXDN runs in this memory while P25 is idle (radio_p25_idle_mem): room for its engine too, which can be the larger
+// (a build without the voice decoder or trunking)
+static union {
+	p25_mem_t p25;
+#if CONFIG_NXDN
+	nxdn_engine_t nxdn;
+#endif
+} own_mem __attribute__((aligned(8)));
 #endif
 
 #if CONFIG_IMBE
@@ -93,12 +110,122 @@ static uint8_t twhy;			// RADIO_TRUNK_WHY_* of the last PTT refused or request f
 static bool ttx;			// the follower's transmit side is on
 #endif
 
+// Frequencies of systems heard naming a blocked WACN or system ID since power on (RAM only, cleared by
+// radio_p25_init): a trunked channel with any of them as a control channel starts with its transmit side blocked
+// (P25_FOLLOW_BLOCKED), a conventional channel on one refuses PTT. With the table full, every P25 channel does
+#define NOGO_MAX	8u
+static uint32_t nogo_hz[NOGO_MAX];
+static uint8_t nogo_n;
+static bool nogo_full;
+
+static bool nogo_has(uint32_t hz)
+{
+	for (uint8_t i = 0; i < nogo_n; i++)
+		if (nogo_hz[i] == hz)
+			return true;
+	return false;
+}
+
+static void nogo_add(uint32_t hz)
+{
+	if (hz == 0 || nogo_has(hz))
+		return;
+	if (nogo_n == NOGO_MAX) {
+		nogo_full = true;
+		return;
+	}
+	nogo_hz[nogo_n++] = hz;
+}
+
+static uint32_t conv_hz;		// a conventional channel's frequency
+
+// The call layer heard link control naming a blocked system on this conventional channel: its frequency in the table
+static void conv_keep(void)
+{
+	if (mem->eng.rx.stats.sys_no_tx != 0)
+		nogo_add(conv_hz);
+}
+
+// PTT refused: a build without the voice codec (BOARD_NO_PCM: no microphone samples to encode, so an over would
+// carry only silence), a receive-only provider (opened without AIR_FIT_TX), or a conventional channel on a blocked
+// system
+static bool p25_no_tx(void)
+{
+	if (mem == NULL)
+		return false;
+	if (!CONFIG_IMBE)
+		return true;
+	if ((mem->eng.session.fit & AIR_FIT_TX) == 0)
+		return true;
+	if (radio_p25_trunked())
+		return false;
+	conv_keep();
+	return nogo_full || nogo_has(conv_hz);
+}
+
+#if CONFIG_P25_TRUNK
+// The follower blocked this system: its programmed control channels and the one held, for the rest of this power on
+static void nogo_keep(p25_trunk_t *t)
+{
+	for (uint8_t i = 0; i < t->cfg.ncc; i++)
+		nogo_add(t->cc[i].hz);
+	nogo_add(tview.v.cc_hz);
+	t->nogo_kept = true;
+}
+#endif
+
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+// A board with no PCM path of its own whose DMR modem carries the microphone and the speaker as PCM
+// (hal_dmr_modem_t.pcm_start): the voice path's stream, its block in the memory P25 runs in. DMR is stopped while
+// P25 runs, so the modem is free
+static bool modem_pcm_start(audio_block_cb_t cb, void *ctx)
+{
+	return mem != NULL && board.dmr->pcm_start(mem->pcm, cb, ctx);
+}
+
+static void modem_pcm_stop(void)
+{
+	board.dmr->pcm_stop();
+}
+
+static const hal_audio_t modem_pcm = { .start = modem_pcm_start, .stop = modem_pcm_stop, .slow_start = true };
+static bool modem_pcm_used;
+#endif
+
+// A transmission on the modem stream's microphone, from before key-up to after release (hal_dmr_modem_t.pcm_tx)
+static void modem_pcm_tx(bool on)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	if (modem_pcm_used && board.dmr->pcm_tx != NULL)
+		board.dmr->pcm_tx(on);
+#else
+	(void)on;
+#endif
+}
+
+bool radio_p25_modem_pcm(void)
+{
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	return modem_pcm_used;
+#else
+	return false;
+#endif
+}
+
 void radio_p25_init(const hal_audio_t *audio)
 {
 	set = defaults;
 	mem = NULL;
+	nogo_n = 0;
+	nogo_full = false;
+#if CONFIG_IMBE && RFOUNDRY_NO_PCM
+	modem_pcm_used = audio == NULL && board.dmr != NULL && board.dmr->pcm_start != NULL && board.dmr->pcm_stop != NULL;
+	if (modem_pcm_used)
+		audio = &modem_pcm;
+#endif
 #if CONFIG_IMBE
 	p25VoiceInit(audio);
+	p25VoiceSetSpkGainQ8(radio_voice_gain_q8());
 #else
 	(void)audio;
 #endif
@@ -208,7 +335,7 @@ static p25_mem_t *mem_get(void)
 	stats.mem_lent++;
 	return m;
 #else
-	return &own_mem;
+	return &own_mem.p25;
 #endif
 }
 
@@ -289,8 +416,8 @@ static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send };
 
 // The follower's configuration from the codeplug's (p25-trunking.md 6), and the engine's: the system's NAC, our unit
 // ID, trunking signaling on, what PTT calls. tx: the channel allows transmitting (its tag); the system's listen only
-// and a missing unit ID or talk group keep the transmit side off
-static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_engine_cfg_t *cfg)
+// and a missing unit ID or talk group keep the transmit side off. bad_crc: the channel's Accept invalid CRC
+static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool bad_crc, p25_engine_cfg_t *cfg)
 {
 	p25_follow_cfg_t *c = &t->cfg;
 
@@ -304,6 +431,8 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 		c->flags |= P25_FOLLOW_PLAN_ONLY;
 	if (l->follow_all)
 		c->flags |= P25_FOLLOW_ALL_GROUPS;
+	if (bad_crc)
+		c->flags |= P25_FOLLOW_BAD_CRC;
 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
 	c->talk_group = l->talk_group;
 	if (tx && !l->listen_only && c->unit_id != 0 && c->talk_group != 0)
@@ -322,6 +451,14 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 						  .tdma = l->iden[i].type == P25_IDEN_TDMA };
 	c->iden = t->iden;
 	c->hold_ms = (uint32_t)l->sys.hold_s * 1000u;	// 0: no hold
+	t->nogo_kept = false;
+	t->tdma_seen = 0;	// the follower's counts start again
+	t->t_tdma = (uint16_t)((hal_millis() >> 6) - 0x8000u);	// no Phase 2 call skipped yet
+	if (nogo_full)
+		c->flags |= P25_FOLLOW_BLOCKED;
+	for (uint8_t i = 0; i < c->ncc; i++)
+		if (nogo_has(t->cc[i].hz))
+			c->flags |= P25_FOLLOW_BLOCKED;
 
 	memset(cfg, 0, sizeof(*cfg));
 	cfg->silence = SILENCE;
@@ -330,6 +467,9 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, p25_
 	talk_lc(&cfg->tx_lc, false, l->talk_group);
 	cfg->trunk = true;
 }
+
+// A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
+#define RADIO_P25_PHASE2_STEPS	((3000 + 63) / 64)
 
 // Radio task: a retune the follower asked is carried out (the receiver, the engine's squelch for a group call, the
 // engine told), then the follower is told and ticked. From begin and every tick
@@ -382,6 +522,15 @@ static void trunk_service(p25_mem_t *m)
 	p25_follow_view(&t->f, &tview.v);
 	__atomic_signal_fence(__ATOMIC_SEQ_CST);
 	tview.seq++;
+	if ((uint8_t)tview.v.tdma != t->tdma_seen) {
+		t->tdma_seen = (uint8_t)tview.v.tdma;
+		t->t_tdma = (uint16_t)(now >> 6);
+	} else if ((uint16_t)((now >> 6) - t->t_tdma) >= RADIO_P25_PHASE2_STEPS) {
+		// Expired: held half the range back, so the 16-bit stamp never wraps round to look recent (every 70 min)
+		t->t_tdma = (uint16_t)((now >> 6) - 0x8000u);
+	}
+	if (tview.v.reg == P25_REG_BLOCKED && !t->nogo_kept)
+		nogo_keep(t);
 }
 
 void radio_p25_trunk_view(radio_p25_trunk_view_t *out)
@@ -411,7 +560,9 @@ bool radio_p25_trunk_tx(void)
 
 uint8_t radio_p25_trunk_ptt(bool down)
 {
-	static const uint8_t WHY[] = { RADIO_TRUNK_WHY_NONE, RADIO_TRUNK_WHY_OFF, RADIO_TRUNK_WHY_NO_CC, RADIO_TRUNK_WHY_NOT_REG };
+	// By P25_TALK_*
+	static const uint8_t WHY[] = { RADIO_TRUNK_WHY_NONE, RADIO_TRUNK_WHY_OFF, RADIO_TRUNK_WHY_NO_CC, RADIO_TRUNK_WHY_NOT_REG,
+				       RADIO_TRUNK_WHY_BLOCKED };
 	p25_trunk_t *t;
 	uint8_t why = RADIO_TRUNK_WHY_OFF;
 
@@ -458,8 +609,9 @@ uint8_t radio_p25_trunk_talk(uint32_t *hz)
 		twhy = RADIO_TRUNK_WHY_NO_ANSWER;
 		break;
 	default:
-		// Not taken (the follower lost the control channel or the registration meanwhile)
-		twhy = tview.v.state == P25_FOLLOW_HUNT ? RADIO_TRUNK_WHY_NO_CC : RADIO_TRUNK_WHY_NOT_REG;
+		// Not taken (the follower lost the control channel or the registration meanwhile, or blocked the system)
+		twhy = tview.v.reg == P25_REG_BLOCKED ? RADIO_TRUNK_WHY_BLOCKED :
+		       tview.v.state == P25_FOLLOW_HUNT ? RADIO_TRUNK_WHY_NO_CC : RADIO_TRUNK_WHY_NOT_REG;
 		break;
 	}
 	return RADIO_P25T_FAIL;
@@ -548,7 +700,10 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 			stats.begin_fails++;
 			return false;
 		}
-		trunk_params(&mem->trunk, &mem->load, !ch->rx_only, &cfg);
+		// A receive-only provider, or no voice codec: listen only (no registration, no voice requests)
+		trunk_params(&mem->trunk, &mem->load,
+			     CONFIG_IMBE && !ch->rx_only && (p25_engine_fit(board.air) & AIR_FIT_TX) != 0,
+			     ch->accept_bad_crc, &cfg);
 		ttx = (mem->trunk.cfg.flags & P25_FOLLOW_TX) != 0;
 	} else
 #endif
@@ -557,6 +712,7 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
 	p25VoiceBegin(&mem->voice);
 	hooks = p25VoiceHooks();
 #endif
+	conv_hz = ch->rx_hz;
 #if CONFIG_P25_TRUNK
 	if (trunk) {
 		p25_trunk_t *t = &mem->trunk;
@@ -622,6 +778,7 @@ static void count(const p25_engine_view_t *ev)
 	stats.rx_chunks += a->rx_chunks - air_base.rx_chunks;
 	stats.tx_underruns += a->tx_underruns - air_base.tx_underruns;
 	stats.tx_syms += a->tx_syms - air_base.tx_syms;
+	stats.tx_failed += a->tx_failed - air_base.tx_failed;
 	call_base = *c;
 	air_base = *a;
 }
@@ -636,6 +793,8 @@ void radio_p25_end(void)
 	p25_engine_end(&mem->eng);	// the provider calls nothing after its close
 	p25_engine_view(&mem->eng, &ev);
 	count(&ev);
+	if (!radio_p25_trunked())
+		conv_keep();
 #if CONFIG_P25_TRUNK
 	if (trunk) {
 		p25_follow_end(&mem->trunk.f);
@@ -738,6 +897,10 @@ bool radio_p25_poll(radio_p25_view_t *v)
 		n.treg = tview.v.reg;
 		n.treq = tview.v.req;
 		n.twhy = twhy;
+		// Grants and updates of a Phase 2 call repeat while it lasts: the notice stays that long, then a moment. Not
+		// the view's last refusal: another wanted call refused for another reason would make the notice flicker
+		n.phase2 = n.trunk == RADIO_P25_TRUNK_CONTROL &&
+			   (uint16_t)((hal_millis() >> 6) - mem->trunk.t_tdma) < RADIO_P25_PHASE2_STEPS;
 		// On the voice channel before the call's fields are in: the grant's
 		if (n.trunk == RADIO_P25_TRUNK_VOICE && !ev.rx_active) {
 			n.dst = tview.v.unit_call ? tview.v.dst : tview.v.tg;
@@ -779,7 +942,7 @@ bool radio_p25_tx_prepare(void)
 #if CONFIG_P25_TRUNK
 	// On a trunked channel only on the voice channel granted to us
 	if (trunk) {
-		if (tview.v.req != P25_REQ_TALK) {
+		if (tview.v.req != P25_REQ_TALK || tview.v.reg == P25_REG_BLOCKED) {
 			return false;
 		}
 		trunk_tx_nac(mem);
@@ -789,6 +952,7 @@ bool radio_p25_tx_prepare(void)
 		return false;
 	}
 	voice_tx(true);
+	modem_pcm_tx(true);
 	return true;
 }
 
@@ -823,12 +987,18 @@ void radio_p25_tx_clear(void)
 	if (mem != NULL) {
 		voice_tx(false);
 		p25_engine_tx_clear(&mem->eng);
+		modem_pcm_tx(false);	// the engine is off the air: the board's tx_off has run
 	}
 }
 
+static bool p25_tx_failed(void)
+{
+	return mem != NULL && p25_engine_tx_failed(&mem->eng);
+}
+
 const radio_air_ops_t radio_p25_air = {
-	radio_p25_running, NULL, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
-	radio_p25_tx_state, radio_p25_tx_clear,
+	radio_p25_running, p25_no_tx, radio_p25_tx_prepare, radio_p25_tx_go, radio_p25_tx_stop, radio_p25_tx_abort,
+	radio_p25_tx_state, radio_p25_tx_clear, p25_tx_failed,
 };
 
 #ifndef HAL_VOCODER_LEND_BYTES

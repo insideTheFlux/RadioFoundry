@@ -35,6 +35,9 @@ static const char modes_both[] = P25_FEATURES "NXDN,";
 #endif
 
 static const char features[] =
+#if CONFIG_NXDN_SCRAMBLER
+	"NXDN_SCRAMBLER,"
+#endif
 #if CONFIG_FM
 	"FM,"
 #endif
@@ -55,6 +58,9 @@ static const char features[] =
 #endif
 #if CONFIG_GPS
 	"GPS,"
+#endif
+#if CONFIG_SATELLITE_TLE
+	"SATELLITE_TLE,"
 #endif
 #if CONFIG_APRS
 	"APRS,"
@@ -88,6 +94,9 @@ static const char features[] =
 #endif
 #if CONFIG_DMR_ROAMING
 	"DMR_ROAMING,"
+#endif
+#if CONFIG_DMR_AES
+	"DMR_AES,"
 #endif
 #if CONFIG_DMR_TRUNK
 	"DMR_TRUNK,"
@@ -127,6 +136,9 @@ static const char features[] =
 #endif
 #if CONFIG_NET_HTTP_GZIP
 	"NET_HTTP_GZIP,"
+#endif
+#if CONFIG_NET_WEBCTL
+	"NET_WEBCTL,"
 #endif
 #if CONFIG_NET_RIGCTL
 	"NET_RIGCTL,"
@@ -179,8 +191,14 @@ static const char features[] =
 #if CONFIG_CHANNEL_LIST
 	"CHANNEL_LIST,"
 #endif
+#if CONFIG_KEY_ASSIGN
+	"KEY_ASSIGN,"
+#endif
 #if CONFIG_CRASH_LOG
 	"CRASH_LOG,"
+#endif
+#if CONFIG_SUPPORT_INFO
+	"SUPPORT_INFO,"
 #endif
 #if CONFIG_SCAN
 	"SCAN,"

@@ -19,7 +19,9 @@
 
 // Task layout (see core/app/app.c for the whole picture)
 #define INPUT_TASK_PRIORITY	3
-#define INPUT_TASK_STACK	256	// words
+#ifndef INPUT_TASK_STACK
+#define INPUT_TASK_STACK	256	// words; a board short of RAM sizes it to its chain (board.mk)
+#endif
 #define INPUT_QUEUE_LEN		16
 
 static input_engine_t engine;
@@ -48,6 +50,7 @@ static volatile uint32_t ptt_downs;	// PTT presses seen by the engine (debug lin
 static volatile bool dtmf_blocked;	// input_set_dtmf_block
 static switch_follow_t sw_follow;	// the channel switch (hal_input_t.position), input task only
 static volatile int8_t switch_pos = -1;	// its settled position, for the debug link
+static volatile int32_t switch_hold = -1;	// input_switch_hold's zone, taken by the input task
 
 static void emit(const input_event_t *ev, void *ctx)
 {
@@ -111,6 +114,14 @@ static void switch_poll(uint32_t now)
 {
 	int8_t pos = board.input->position();
 	switch_pos = pos;
+	int32_t hold;
+	taskENTER_CRITICAL();
+	hold = switch_hold;
+	switch_hold = -1;
+	taskEXIT_CRITICAL();
+	if (hold >= 0) {
+		switch_follow_hold(&sw_follow, (uint16_t)hold, now);
+	}
 	switch_step_t st = switch_follow_step(&sw_follow, pos, now);
 	if (st == SWITCH_CHECK) {
 		uint16_t zone, at, size;
@@ -256,6 +267,11 @@ int32_t input_encoder_total(void)
 	return enc_total;
 }
 
+void input_switch_hold(uint16_t zone)
+{
+	switch_hold = zone;
+}
+
 int8_t input_switch_pos(void)
 {
 	return switch_pos;
@@ -268,6 +284,22 @@ bool input_encoder_stats(hal_encoder_stats_t *st, uint32_t *deferred)
 		return false;
 	memset(st, 0, sizeof(*st));	// a board fills only the fields it has
 	board.input->encoder_stats(st);
+	return true;
+}
+
+bool input_hand_mic_stats(hal_hand_mic_stats_t *st)
+{
+	if (board.input == NULL || board.input->hand_mic_stats == NULL)
+		return false;
+	board.input->hand_mic_stats(st);
+	return true;
+}
+
+bool input_bt_stats(hal_bt_stats_t *st)
+{
+	if (!CONFIG_BT_PTT || board.input == NULL || board.input->bt_stats == NULL)
+		return false;
+	board.input->bt_stats(st);
 	return true;
 }
 

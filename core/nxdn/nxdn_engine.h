@@ -8,6 +8,7 @@
 #ifndef RFOUNDRY_NXDN_ENGINE_H
 #define RFOUNDRY_NXDN_ENGINE_H
 
+#include "config.h"
 #include "nxdn.h"
 #include "../air/air_session.h"
 
@@ -21,6 +22,10 @@ typedef struct {
 	// Transmit, from the provider's task: the next 72-bit voice frame with its FEC, false when none is ready. NULL:
 	// every frame is `silence`
 	bool (*tx_voice)(uint8_t ehr[NXDN_EHR_BYTES], void *ctx);
+#if CONFIG_NXDN_SCRAMBLER
+	// Resolve a key when a call needs it. Zero means unavailable.
+	uint16_t (*traffic_key)(uint8_t system, uint8_t cipher, uint8_t id, void *ctx);
+#endif
 } nxdn_engine_hooks_t;
 
 typedef struct {
@@ -34,6 +39,12 @@ typedef struct {
 	uint8_t tx_call_type;	// NXDN_CALL_GROUP or NXDN_CALL_INDIVIDUAL
 	uint16_t tx_dst;	// the group or unit we call
 	bool emergency;
+	bool tx_inhibit;
+	uint8_t tx_cipher;
+	uint8_t tx_key_id;
+#if CONFIG_NXDN_SCRAMBLER
+	uint8_t system;		// traffic-key system for this channel
+#endif
 	const uint8_t *silence;	// a voice frame of silence (NXDN_EHR_BYTES), from the vocoder
 } nxdn_engine_cfg_t;
 
@@ -87,6 +98,7 @@ void nxdn_engine_tx_stop(nxdn_engine_t *e);
 void nxdn_engine_tx_abort(nxdn_engine_t *e);
 air_tx_state_t nxdn_engine_tx_state(const nxdn_engine_t *e);
 void nxdn_engine_tx_clear(nxdn_engine_t *e);
+bool nxdn_engine_tx_failed(const nxdn_engine_t *e);	// air_session_tx_failed
 
 // A copy of the state for the radio core's task
 void nxdn_engine_view(const nxdn_engine_t *e, nxdn_engine_view_t *out);
